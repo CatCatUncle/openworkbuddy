@@ -1620,6 +1620,8 @@ function renderModelsPane(pane, s) {
 }
 
 function paintModels(pane, s) {
+  // 整屏重画会清空密码框，临时测试的结果也应和草稿一起消失。
+  for (const [id, test] of chanTest) if (test.draft) chanTest.delete(id);
   // 多人服务器上的普通成员：渠道、Key、全局默认模型改的是**整台服务器**的账单，归平台管理员。
   // 但这一页对他不是没用——他得知道有哪些模型可选、默认是哪个。所以照画，只是不摆那几颗
   // 他一点就 403 的按钮。他自己换模型走输入框右下角那个选择器，存的是他一个人的偏好。
@@ -1968,10 +1970,10 @@ function modelKeyed(m, s) {
 }
 
 /**
- * 渠道测活结果：id → { running | ok, ms, model, error }。
+ * 渠道测活结果：id → { running | ok, ms, model, error, draft }。
  *
  * 存在模块里而不是 DOM 里：这一页任何一处改动都会整屏重画（换默认模型、加一个媒体模型都会），
- * 结果挂在 DOM 上的话，刚测出来的绿勾下一秒就被重画抹掉，人会以为没测成功。
+ * 已保存配置的测试结论跟着保留，临时测试的结论只跟着密码框里的草稿。
  */
 const chanTest = new Map();
 
@@ -1981,6 +1983,7 @@ function chanTestPill(p) {
   if (!t) return "";
   if (t.running) return `<span class="ch-pill is-run">测活中…</span>`;
   if (t.ok && t.partial) return `<span class="ch-pill is-half" title="${esc(t.note)}">${ic("circle-help", "i-sm")}只验了一半</span>`;
+  if (t.ok && t.draft) return `<span class="ch-pill is-half">临时测试</span>`;
   return t.ok
     ? `<span class="ch-pill is-ok" title="拿模型 ${esc(t.model)} 真发了一次请求">${ic("circle-check", "i-sm")}通 · ${t.ms} 毫秒</span>`
     : `<span class="ch-pill is-bad" title="${esc(t.error)}">${ic("circle-x", "i-sm")}不通</span>`;
@@ -1990,11 +1993,23 @@ function chanTestPill(p) {
 function chanTestNote(p) {
   const t = chanTest.get(p.id);
   if (!t || t.running) return "";
+  const draft = t.draft ? '<span>对话使用已保存的 Key。要换成刚才测试的 Key，请点保存。</span>' : "";
   // 媒体型号走的是不花钱的清单测活，没真发请求：照服务端那句话说，别套用对话那句「真发了一次请求」
-  if (t.ok && (t.partial || t.note)) return `<div class="ch-res ${t.partial ? "is-half" : "is-ok"}">${ic(t.partial ? "circle-help" : "circle-check")}<span>${esc(t.note)}（${t.ms} 毫秒）</span></div>`;
+  if (t.ok && (t.partial || t.note)) return `<div class="ch-res ${t.partial ? "is-half" : "is-ok"}">${ic(t.partial ? "circle-help" : "circle-check")}<span>${esc(t.note)}（${t.ms} 毫秒）</span>${draft}</div>`;
   return t.ok
-    ? `<div class="ch-res is-ok">${ic("circle-check")}<span>通了（${t.ms} 毫秒）。刚才拿 <code>${esc(t.model)}</code> 真发了一次请求，Key、地址、模型名三样都对。</span></div>`
+    ? `<div class="ch-res is-ok">${ic("circle-check")}<span>通了（${t.ms} 毫秒）。刚才拿 <code>${esc(t.model)}</code> 真发了一次请求，Key、地址、模型名三样都对。</span>${draft}</div>`
     : `<div class="ch-res is-bad">${ic("triangle-alert")}<span>${esc(t.error)}</span></div>`;
+}
+
+function paintChannelTest(pane, p) {
+  const head = pane.querySelector(`.ch-head[data-chan="${CSS.escape(p.id)}"]`);
+  if (!head) return;
+  head.querySelector(".ch-pill")?.remove();
+  head.querySelector(".ch-count")?.insertAdjacentHTML("beforebegin", chanTestPill(p));
+  const fields = head.nextElementSibling?.querySelector(".ch-key");
+  if (!fields) return;
+  if (fields.nextElementSibling?.classList.contains("ch-res")) fields.nextElementSibling.remove();
+  fields.insertAdjacentHTML("afterend", chanTestNote(p));
 }
 
 /**
@@ -2247,9 +2262,18 @@ function bindModels(pane, s, po) {
     if (inp) { inp.focus(); inp.scrollIntoView({ block: "center", behavior: "smooth" }); }
   }));
   // 卡里那把 Key：填完回车或者点保存就存，不用再绕进「编辑渠道」那张表单
-  pane.querySelectorAll(".ck-input").forEach((inp) => (inp.onkeydown = (e) => {
-    if (e.key === "Enter") { e.preventDefault(); const b = pane.querySelector(`.ck-save[data-chan="${inp.dataset.chan}"]`); if (b) b.click(); }
-  }));
+  pane.querySelectorAll(".ck-input").forEach((inp) => {
+    inp.onkeydown = (e) => {
+      if (e.key === "Enter") { e.preventDefault(); const b = pane.querySelector(`.ck-save[data-chan="${inp.dataset.chan}"]`); if (b) b.click(); }
+    };
+    inp.oninput = () => {
+      const id = inp.dataset.chan;
+      if (!chanTest.get(id)?.draft) return;
+      const p = s.providers.find((x) => x.id === id);
+      chanTest.delete(id);
+      if (p) paintChannelTest(pane, p);
+    };
+  });
   pane.querySelectorAll(".ck-save").forEach((b) => (b.onclick = async () => {
     const id = b.dataset.chan;
     const inp = pane.querySelector(`.ck-input[data-chan="${id}"]`);
@@ -2260,6 +2284,7 @@ function bindModels(pane, s, po) {
     // has_key 得跟着改：这一屏判「还没填 Key」先看它（非管理员那边拿到的是掩码后的 Key，
     // 只能靠这个布尔）。不同步的话，刚填完保存，这张卡还赖在「还没填 Key」那一栏里不动
     s.providers[idx] = { ...s.providers[idx], api_key: key, has_key: !!key };
+    chanTest.delete(id); // 保存后旧测试结论不再代表这条渠道，也不接收还未返回的旧结论
     forgetLiveModels(id); // 换了 Key，之前拉回来的模型清单就不作数了
     openChans.add(id);
     if (await saveAllModelTables(s, msg)) { toast("Key 已保存"); paintModels(pane, s); }
@@ -2272,21 +2297,23 @@ function bindModels(pane, s, po) {
     const inp = pane.querySelector(`.ck-input[data-chan="${id}"]`);
     const p = s.providers.find((x) => x.id === id);
     if (!p) return;
-    chanTest.set(id, { running: true });
-    paintModels(pane, s);
+    const key = inp?.value.trim() || "";
+    const pending = { running: true, draft: !!key && !/^\*+$/.test(key) };
+    chanTest.set(id, pending);
+    paintChannelTest(pane, p); // 保住密码输入框，测通之后还要用它保存
     let d;
     try {
       const r = await fetch("/api/provider-test", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, kind: p.kind, base_url: p.base_url, api_key: (inp && inp.value.trim()) || "" }),
+        body: JSON.stringify({ id, kind: p.kind, base_url: p.base_url, api_key: key }),
       });
       d = await r.json();
     } catch (e) {
       d = { ok: false, error: "请求没发出去：" + String((e && e.message) || e) };
     }
-    chanTest.set(id, { ok: !!d.ok, ms: d.ms || 0, model: d.model || "", partial: !!d.partial, note: d.note || "", error: d.error || "没说原因" });
-    openChans.add(id);
-    paintModels(pane, s);
+    if (chanTest.get(id) !== pending) return;
+    chanTest.set(id, { ok: !!d.ok, ms: d.ms || 0, model: d.model || "", partial: !!d.partial, note: d.note || "", error: d.error || "没说原因", draft: pending.draft });
+    paintChannelTest(pane, p);
   }));
   // 清空 Key 走 ⋯ 菜单，不给输入框「留空即清除」那条路：那条路会让每一次
   // 「只是想改个模型名」的保存都变成一次误删（整张渠道表是一起存出去的）

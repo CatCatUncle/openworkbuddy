@@ -750,9 +750,38 @@ const REFETCHABLE_TOOLS = new Set(["read_file", "read_document", "fetch_url", "l
 // 而历史被改了一个字节，后面整段缓存前缀就作废——于是每一步都是全价重买。
 // 一次削到 75% 留出空档，接下来十几步历史都是逐字不变的，缓存才吃得住。
 const CTX_LOW_WATER = 0.75;
+const CTX_RECENT_TOOL_GROUPS = 3;
+const COMPACT_TOOL_MIN = 4000;
+const COMPACT_TOOL_HEAD = 2000;
+const COMPACT_TOOL_TAIL = 500;
+
+// 只有能腾出足够空间时才提交裁剪，避免同一轮先丢工具细节、再照样调用模型做摘要。
+function pruneBeforeCompaction(history, used, threshold) {
+  const tools = history.filter((e) => e?.role === "tool");
+  const edits = [];
+  const target = Math.floor(threshold * CTX_LOW_WATER);
+  let saved = 0;
+  for (const e of tools.slice(0, -CTX_RECENT_TOOL_GROUPS)) {
+    for (const r of e.results) {
+      if (!r || r.isError || !REFETCHABLE_TOOLS.has(r.name) || typeof r.content !== "string") continue;
+      const s = r.content;
+      if (s.length <= COMPACT_TOOL_MIN) continue;
+      const content = sliceHead(s, COMPACT_TOOL_HEAD) +
+        `\n…（原输出 ${s.length} 字符，中段已截断。需要完整内容请重新调用工具获取。）\n` +
+        sliceTail(s, COMPACT_TOOL_TAIL);
+      edits.push({ r, content });
+      saved += s.length - content.length;
+      if (used - saved <= target) {
+        for (const edit of edits) edit.r.content = edit.content;
+        return saved;
+      }
+    }
+  }
+  return 0;
+}
 
 /** 就地截短老工具结果直到进预算，返回省下的字符数（0 = 本来就没超） */
-function trimHistory(history, maxChars, keepRecent = 3) {
+function trimHistory(history, maxChars, keepRecent = CTX_RECENT_TOOL_GROUPS) {
   let total = historyChars(history);
   if (total <= maxChars) return 0;
   const toolIdx = [];
@@ -2404,7 +2433,7 @@ function modePrompt(mode) {
 
   // force=true 是人手动敲 /compact：这时候不看阈值也不看「关了自动压缩」这个设置——
   // 那个设置管的是「别自作主张」，不是「不许我自己压」。
-  async function compactHistory(history, { emit = () => {}, stats, traceNode, force = false, llm: useLlm = null, skills = [], sessionId = "" } = {}) {
+  async function compactHistory(history, { emit = () => {}, stats, traceNode, force = false, llm: useLlm = null, skills = [], onTrim, sessionId = "" } = {}) {
     // 压缩用的模型跟这一趟对话选的那条走（llmOverride）。以前写死全局 llm：用户在「模型」里把默认
     // 渠道填成了判断模型（Jev），对话本身走的是按对话选的另一条，压缩那一下却撞到 Jev 的 400
     // 「is a decisions model」——整趟任务因此报错，而用户根本没在那条渠道上跑过任何东西。
@@ -2415,7 +2444,16 @@ function modePrompt(mode) {
     if (!force && (config.agent || {}).compact === false) return;
     const budget = ctxBudget(lm);
     const threshold = config.agent.compact_threshold_chars || Math.floor(budget * 0.6);
-    if (!force && historyChars(history) <= threshold) return;
+    if (!force) {
+      const used = historyChars(history);
+      if (used <= threshold) return;
+      const saved = pruneBeforeCompaction(history, used, threshold);
+      if (saved) {
+        if (onTrim) onTrim(saved);
+        else emit({ type: "trim", chars: saved });
+        return;
+      }
+    }
     const keepTurns = config.agent.compact_keep_turns || 4;
     const userIdx = [];
     history.forEach((e, i) => { if (e.role === "user") userIdx.push(i); });
@@ -3378,6 +3416,10 @@ function modePrompt(mode) {
     // 进度档所在目录：和下面自动续跑读 PROGRESS.md 的是同一处，别让两边算出不同的路径
     const progressDir = () => { const ws = getWorkspaceDir(); return baseDir ? path.resolve(ws, baseDir) : ws; };
     let trimmedChars = 0; // 本次任务累计被上下文预算截掉的工具输出字符数
+    const onTrim = (saved) => {
+      trimmedChars += saved;
+      emit({ type: "trim", chars: trimmedChars, depth });
+    };
     // 备用渠道换道：主模型挂起或服务端持续报错时，切到用户在设置里显式选好的备用渠道接着跑本任务。
     // 默认关（agent.failover_model 为空）。红线：绝不静默降级——只有用户亲手选了备用渠道才换，换道必须大声播报。
     // 每个任务（含每位专家的子任务）最多换一次道：备用渠道也挂了就如实收尾，不搞换道链
@@ -3464,7 +3506,7 @@ function modePrompt(mode) {
     // 长会话先压缩再开跑：只在顶层任务做（专家子任务的 history 是临时的，压不着）
     const ctxState = { lastCtxPct: -1 };
     if (depth === 0) {
-      try { await compactHistory(history, { emit, stats, traceNode: tr, llm: L, skills: [...loadedSkills.keys()], sessionId }); }
+      try { await compactHistory(history, { emit, stats, traceNode: tr, llm: L, skills: [...loadedSkills.keys()], onTrim, sessionId }); }
       catch (e) { console.warn("[agent] 上下文压缩失败，本次跳过:", e.message); }
       // 压完再播：让界面上那根条直接落到压缩后的真实位置，而不是先闪一下旧数字
       emitContext(history, emit, ctxState, L);
@@ -3540,19 +3582,17 @@ function modePrompt(mode) {
       }
       emit({ type: "step_start", step: step + 1, depth });
 
-      // 发请求前先把老工具结果压进上下文预算，宁可丢细节也不能让整个任务撞 400 全丢
-      // 超阈值时先智能压缩（老步骤浓缩成接手摘要），压不动再盲截。没有这一步，
-      // 跑到几十步的长任务只能靠 trimHistory 把早期工具输出截成空壳，模型越跑越失忆
-      try { await compactHistory(history, { emit, stats, traceNode: tr, llm: L, skills: [...loadedSkills.keys()], sessionId }); }
+      // 超阈值时先试裁剪可重取的工具结果，空间仍不够才把老步骤浓缩成摘要。
+      // 摘要失败或留得太多时，trimHistory 兜底，避免下一次请求撞上模型窗口上限。
+      try { await compactHistory(history, { emit, stats, traceNode: tr, llm: L, skills: [...loadedSkills.keys()], onTrim, sessionId }); }
       catch (e) { console.warn("[agent] 任务中压缩失败，本步跳过:", e.message); }
-      if (depth === 0) emitContext(history, emit, ctxState, L);
       const trimmed = trimHistory(history, ctxBudget(L)); // 按这一步真正要发的那条渠道的窗口算（换过道就按新渠道）
       if (trimmed) {
-        trimmedChars += trimmed;
         console.warn(`[agent] 上下文超预算，已截断历史工具输出 ${trimmed} 字符（depth=${depth} step=${step + 1}）`);
         // 丢了东西就明说，别让用户以为模型一直看得见全部原文
-        emit({ type: "trim", chars: trimmedChars, depth });
+        onTrim(trimmed);
       }
+      if (depth === 0) emitContext(history, emit, ctxState, L);
 
       // 模型调用超时按「卡壳」判定，不是总时长硬顶：写大文件时全部输出走工具参数流，
       // 界面上一个字都看不到，按总时长掐会误杀正常的长生成。只要还有数据块在流（正文/思考/工具参数），

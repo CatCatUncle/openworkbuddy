@@ -9,6 +9,8 @@ each message says *why*, not *which file*, so it reads better than this list.
 
 ## 2026
 
+- **Nov 30** v0.20.2: Recognize provider concurrency limits and honor Retry-After with a countdown. Trim older, recoverable tool results before requesting a summary. Show the first streamed text sooner. Connection tests preserve an unsaved key and explain when chat will use it.
+
 - **Nov 23** v0.20.1: Use a pencil for editing and a dashed rectangle for region annotation. The This chat panel counts files from the conversation, including nested files and outputs in previous project folders, and distinguishes empty results from loading errors. The workspace view is now labeled Workspace.
 
 - **Nov 23** v0.20.0: Add chat and media models directly from a provider card, reusing its endpoint and API key. New configurations default to low thinking effort, and DOCX / XLSX previews can be edited and saved (DOCX saving requires LibreOffice). A Lean 4 routing specification is compiled in CI. Source installs now require Node.js 22 to use patched runtime dependencies and avoid unsupported Node.js 18 / 20.

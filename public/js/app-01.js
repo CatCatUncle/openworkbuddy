@@ -1622,9 +1622,10 @@ function createTurnUI(userText, turnMode, forSid, shown, into) {
   const appendText = (delta) => {
     const el = ensureText();
     el._raw += delta;
-    // 流式回复不逐字重排版：每 100ms 渲一次，而且只重写还在长的那一小截（见 paintStream）
+    // 首段文字下一拍就画出来，后续每 100ms 合帧，只重写还在长的那一小截。
     if (el._pend) return;
     el._pend = true;
+    const delay = el.isConnected && !el._split ? 0 : 100;
     el._timer = setTimeout(() => {
       el._pend = false; el._timer = null;
       // 后台对话的回合不在页面上（切走了），画了也没人看：只记一笔「欠一帧」，切回来时 flush 一次画完。
@@ -1633,7 +1634,7 @@ function createTurnUI(userText, turnMode, forSid, shown, into) {
       promoteTail(el); // 挪位置跟着渲染帧走，不在逐 chunk 的路上判
       paintStream(el);
       if (turnSid === sessionId) scrollBottom(); // 后台并行会话的增量不许滚动当前看的对话
-    }, 100);
+    }, delay);
   };
   /** 这一段正文写完了：撤掉待渲的帧，把分段合回一整块 */
   const endText = () => {

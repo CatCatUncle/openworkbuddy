@@ -349,6 +349,51 @@ const emptyAN = (m) => m.role === "assistant" && (!m.content || (Array.isArray(m
       }
     }
 
+    console.log("\n自动压缩：先试无需模型的工具输出裁剪");
+    {
+      let calls = 0;
+      const rt = createAgentRuntime({
+        config: cfgOf({ compact_threshold_chars: 20000, compact_keep_turns: 1 }),
+        llm: { provider: "mock", model: "假压缩器", async chat() { calls++; return { text: "", usage: null }; } },
+        mcpManager: new McpManager(), experts: EXPERTS,
+      });
+      const historyOf = (extra = "") => {
+        const old = [
+          { id: "error", name: "read_file", isError: true, content: "错误".repeat(2250) },
+          { id: "shell", name: "run_shell", content: "输出".repeat(2250) },
+          { id: "read", name: "read_file", content: "开头" + "字".repeat(11996) + "结尾" },
+        ];
+        const rounds = [old, ...[1, 2, 3].map(i => [{ id: String(i), name: "read_file", content: "最近".repeat(300) }])];
+        return [{ role: "user", content: "整理资料" }, ...rounds.flatMap(results => [
+          { role: "assistant", text: "", toolCalls: results.map(({ id, name }) => ({ id, name, input: {} })) },
+          { role: "tool", results },
+        ]), { role: "user", content: "继续整理" + extra }];
+      };
+      const h = historyOf();
+      const before = JSON.parse(JSON.stringify(h));
+      const events = [];
+      await rt.compactHistory(h, { emit: ev => events.push(ev) });
+      const result = h[2].results[2];
+      ok(calls === 0 && events.length === 1 && events[0].type === "trim" &&
+        events[0].chars === before[2].results[2].content.length - result.content.length,
+      "只裁较早的可重取结果，释放足够空间时省掉一次模型调用");
+      ok(result.content.startsWith("开头") && result.content.endsWith("结尾"), "保留结果头尾");
+      before[2].results[2].content = result.content;
+      eq(h, before, "保留调用配对、错误、一次性输出及最近三组原文");
+
+      const crowded = historyOf("新".repeat(15000));
+      const crowdedBefore = JSON.stringify(crowded);
+      await rt.compactHistory(crowded);
+      eq(calls, 1, "裁剪腾不出足够空间时走原来的模型摘要");
+      eq(JSON.stringify(crowded), crowdedBefore, "摘要失败后还保有候选结果原文");
+
+      const forced = historyOf();
+      const forcedBefore = JSON.stringify(forced);
+      await rt.compactHistory(forced, { force: true });
+      eq(calls, 2, "手动压缩仍直接请求模型摘要");
+      eq(JSON.stringify(forced), forcedBefore, "手动摘要失败时保留原文");
+    }
+
     // ── ⑧ 历史方言：引擎回合之后，下一轮请求里没有空 assistant ─────────────────
     console.log("\n⑧ 引擎回合之后：下一轮请求体里没有空 assistant");
     {

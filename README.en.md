@@ -277,6 +277,7 @@ The built-in Agent alternates model decisions and tool execution, with concurren
 
 ## What's new
 
+- **Nov 30** v0.20.2: Honor model retry timing, skip unnecessary summaries, and show the first reply sooner.
 - **Nov 23** v0.20.1: Give editing and annotation distinct icons and fix missing files and inaccurate counts in This chat.
 
 - **Nov 23** v0.20.0: Reuse provider settings across models, default to low reasoning effort, edit Word and Excel in preview, and verify routing rules with Lean.

@@ -341,6 +341,30 @@ const out = (...answers) => ({ ok: true, answers });
       ok(threw && /401/.test(threw.message) && got2.length === 0, "  └（对照）401 不重试，也不发重试进度");
     }
 
+    // 兼容网关有时用 HTTP 400 表达账号并发上限。按响应头等候，余额不足直接交还错误。
+    {
+      const realFetch = global.fetch;
+      const realST = global.setTimeout;
+      const lm = llmMod.createLLM({ models: [{ name: "桩", provider: "openai", base_url: "http://127.0.0.1:9/v1", model: "mock-model", stream: false }] });
+      const play = async (failed) => {
+        const waits = [], events = [];
+        let calls = 0, error = "";
+        global.setTimeout = (fn, ms, ...rest) => { waits.push(ms); return realST(fn, 0, ...rest); };
+        global.fetch = async () => ++calls === 1 ? failed : Response.json({ choices: [{ message: { content: "恢复" }, finish_reason: "stop" }] });
+        try { await lm.chat({ history: [], onStatus: (_text, info) => events.push(info.delayMs) }); }
+        catch (e) { error = e.message; }
+        finally { global.fetch = realFetch; global.setTimeout = realST; }
+        return { waits, events, calls, error };
+      };
+      const limited = await play(new Response("Concurrency limit exceeded for account", { status: 400, headers: { "Retry-After": "7" } }));
+      ok(limited.calls === 2 && !limited.error && limited.waits.join() === "7000" && limited.events.join() === "7000",
+        "兼容网关并发上限：按 Retry-After 等 7 秒再请求", limited);
+      const quota = await play(new Response("Insufficient Balance", { status: 429, headers: { "Retry-After": "7" } }));
+      ok(quota.calls === 1 && !quota.waits.length && /余额不足/.test(quota.error), "余额不足优先于 HTTP 429，直接报告");
+      const deferred = await play(new Response("Busy", { status: 503, headers: { "Retry-After": "45" } }));
+      ok(deferred.calls === 1 && !deferred.events.length && /45 秒/.test(deferred.error), "等待超过上限时交还提示");
+    }
+
     // B agent.js 这一层：原样挂在 status 事件上
     {
       eq(JSON.stringify(retryField({ kind: "retry", attempt: 2, total: 3, delayMs: 5000 })), JSON.stringify({ retry: { attempt: 2, total: 3, delayMs: 5000 } }),

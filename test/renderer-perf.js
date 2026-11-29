@@ -403,6 +403,24 @@ app.whenReady().then(async () => {
   await sleep(1000); // 开机那几下请求（侧栏、设置）先落地
 
   console.log("\n出字：token 进来不排帧，落屏那一下才滚");
+  const firstPaint = await js(`(async () => {
+    const ui = createTurnUI("验证首段绘制", "craft", sessionId);
+    chatCol.appendChild(ui.turn);
+    const nextTask = () => new Promise(resolve => setTimeout(resolve, 0));
+    try {
+      ui.handleEvent({ type: "text", delta: "第一段" });
+      await nextTask();
+      const el = ui.body.querySelector(".a-text");
+      const first = el.textContent;
+      ui.handleEvent({ type: "text", delta: "第二段" });
+      await nextTask();
+      const next = el.textContent;
+      ui.finish();
+      return { first, next, final: el.textContent };
+    } finally { ui.turn.remove(); }
+  })()`);
+  ok(firstPaint.first === "第一段" && firstPaint.next === "第一段" && firstPaint.final === "第一段第二段",
+    "首段下一拍可见，后续仍合帧，快速收尾时完整落屏", firstPaint);
   const t = await js(`${TOKEN_FRAMES}("new")`);
   ok(t.first.sb === 1 && !t.first.hint, "第一个字摘掉思考提示（内容变矮）：这一下照滚", t.first);
   ok(t.burst.req === 0 && t.burst.sb === 0, "接下来 60 个 token 各隔一帧进来：一次 rAF 都不排、一次 scrollBottom 都不叫", t.burst);

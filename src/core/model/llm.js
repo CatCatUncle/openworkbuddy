@@ -555,6 +555,7 @@ function outputCapField(cfg) {
  * 同一个 401 不该因为走的是哪门话就一边说人话一边吐天书。
  */
 function httpError(cfg, status, body) {
+  const concurrency = [400, 409, 429, 503].includes(status) && /concurrency limit exceeded/i.test(body);
   // 把判断模型（Jev）填成了对话模型：它只会在选项里挑一个，不会写字。上游回的那句
   // "is a decisions model" 落到界面上没人看得懂，翻成「去哪儿改」
   if (status === 400 && /is a decisions model/i.test(body)) {
@@ -587,7 +588,25 @@ function httpError(cfg, status, body) {
         `有没有过期或被撤回。改在 设置 → 模型 里，改完点这条渠道的「测一下」能当场验。\n原始报错：${body.slice(0, 200)}`
     );
   }
-  return new Error(`LLM 接口错误 ${status}: ${body.slice(0, 500)}`);
+  if (concurrency) {
+    return Object.assign(new Error(`渠道「${cfg.name || cfg.model}」已达到账号并发上限（HTTP ${status}），等其他请求结束后可重试。\n原始报错：${body.slice(0, 200)}`), { retryable: true });
+  }
+  return Object.assign(new Error(`LLM 接口错误 ${status}: ${body.slice(0, 500)}`), {
+    retryable: [429, 500, 502, 503, 504].includes(status),
+  });
+}
+
+async function responseError(cfg, response) {
+  const error = httpError(cfg, response.status, await response.text());
+  error.retryable ??= false;
+  if (error.retryable) {
+    const header = response.headers?.get?.("retry-after")?.trim();
+    if (header) {
+      const delay = /^\d+$/.test(header) ? Number(header) * 1000 : /GMT$/i.test(header) ? Date.parse(header) - Date.now() : NaN;
+      if (Number.isFinite(delay) && delay > 0) error.retryAfterMs = delay;
+    }
+  }
+  return error;
 }
 
 async function openaiChat(cfg, { system, history, tools, toolChoice, onTextDelta, onActivity, signal }) {
@@ -629,7 +648,7 @@ async function openaiChat(cfg, { system, history, tools, toolChoice, onTextDelta
     }),
   });
 
-  if (!resp.ok) throw httpError(cfg, resp.status, await resp.text());
+  if (!resp.ok) throw await responseError(cfg, resp);
 
   if (!useStream) {
     const data = await resp.json();
@@ -822,6 +841,7 @@ function parseOpenAIChoice(choice, onTextDelta, usage) {
 // 上游繁忙/限流/网关抖动（DeepSeek 高峰 503 最常见）；仅在还没吐出任何流式文字时重试，避免界面出现重复内容
 const RETRYABLE = /LLM 接口错误 (429|500|502|503|504)|LLM 返回了空响应|fetch failed|ECONNRESET|ETIMEDOUT|socket hang up|terminated|other side closed/i;
 const RETRY_DELAYS = [2000, 5000, 10000];
+const MAX_RETRY_DELAY_MS = 30000;
 
 async function chatWithRetry(fn, args) {
   for (let attempt = 0; ; attempt++) {
@@ -836,21 +856,29 @@ async function chatWithRetry(fn, args) {
       return await fn({ ...args, onTextDelta });
     } catch (e) {
       const msg = String((e && e.message) || e);
+      const retryable = e?.retryable ?? RETRYABLE.test(msg);
+      const retryAfterMs = e?.retryAfterMs || 0;
+      if (retryable && retryAfterMs > MAX_RETRY_DELAY_MS && !streamed && !args.signal?.aborted) {
+        e.message = `${msg}\n上游要求等待约 ${Math.ceil(retryAfterMs / 1000)} 秒，请稍后再试。`;
+        throw e;
+      }
       const canRetry =
-        RETRYABLE.test(msg) && !streamed && attempt < RETRY_DELAYS.length && !(args.signal && args.signal.aborted);
+        retryable && !streamed && attempt < RETRY_DELAYS.length && !args.signal?.aborted;
       if (!canRetry) {
-        if (RETRYABLE.test(msg) && attempt > 0) {
+        if (retryable && attempt > 0) {
           e.message = `${msg}\n（已自动重试 ${attempt} 次仍失败：上游服务繁忙。可稍后再试，或在 设置 → 模型 → 对话 里选好「主模型出故障时换哪个」）`;
         }
         throw e;
       }
-      console.warn(`[llm] 瞬时错误，${RETRY_DELAYS[attempt] / 1000}s 后重试（第 ${attempt + 1} 次）：${msg.slice(0, 120)}`);
+      const delayMs = Math.max(RETRY_DELAYS[attempt], retryAfterMs);
+      const delaySeconds = Math.ceil(delayMs / 1000);
+      console.warn(`[llm] 瞬时错误，${delaySeconds}s 后重试（第 ${attempt + 1} 次）：${msg.slice(0, 120)}`);
       // 重试以前在后台默默进行，用户只看到界面一动不动——报出去让前端显示
       if (args.onStatus) {
         // 第二个参数给结构化进度（attempt 从 1 数，delayMs 是这一次要等多久），新前端拿它画倒计时；
         // 老前端只读第一个参数的文字，不受影响
-        const info = { kind: "retry", attempt: attempt + 1, total: RETRY_DELAYS.length, delayMs: RETRY_DELAYS[attempt] };
-        try { args.onStatus(`上游出错，${RETRY_DELAYS[attempt] / 1000} 秒后自动重试（第 ${attempt + 1}/${RETRY_DELAYS.length} 次）：${msg.slice(0, 100)}`, info); } catch {}
+        const info = { kind: "retry", attempt: attempt + 1, total: RETRY_DELAYS.length, delayMs };
+        try { args.onStatus(`上游出错，${delaySeconds} 秒后自动重试（第 ${attempt + 1}/${RETRY_DELAYS.length} 次）：${msg.slice(0, 100)}`, info); } catch {}
       }
       // 退避也要听停止信号：用户在等重试的那几秒里点了停，不能干等满 2/5/10 秒
       await new Promise((resolve, reject) => {
@@ -866,7 +894,7 @@ async function chatWithRetry(fn, args) {
         const t = setTimeout(() => {
           if (sig) sig.removeEventListener("abort", onAbort);
           resolve();
-        }, RETRY_DELAYS[attempt]);
+        }, delayMs);
         if (sig) sig.addEventListener("abort", onAbort, { once: true });
       });
     }
@@ -1073,7 +1101,7 @@ async function responsesChat(cfg, { system, history, tools, toolChoice, onTextDe
         : {}),
     }),
   });
-  if (!resp.ok) throw httpError(cfg, resp.status, await resp.text());
+  if (!resp.ok) throw await responseError(cfg, resp);
 
   if (!useStream) {
     const data = await resp.json();
@@ -1249,7 +1277,7 @@ async function geminiChat(cfg, { system, history, tools, toolChoice, onTextDelta
       ...(cfg.extra_body || {}), // 比如 safetySettings：放宽安全阈值只能在这儿写
     }),
   });
-  if (!resp.ok) throw httpError(cfg, resp.status, await resp.text());
+  if (!resp.ok) throw await responseError(cfg, resp);
 
   let text = "";
   const toolCalls = [];
@@ -1361,7 +1389,7 @@ async function ollamaChat(cfg, { system, history, tools, toolChoice, onTextDelta
         : {}),
     }),
   });
-  if (!resp.ok) throw httpError(cfg, resp.status, await resp.text());
+  if (!resp.ok) throw await responseError(cfg, resp);
 
   let text = "";
   const toolCalls = [];

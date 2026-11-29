@@ -985,6 +985,8 @@
       "能看图": "Vision",
       "测活中…": "Testing…",
       "测一下": "Test it",
+      "临时测试": "Draft test",
+      "对话使用已保存的 Key。要换成刚才测试的 Key，请点保存。": "Chat uses the saved key. Click Save to use the key you just tested.",
       "最终回复": "Final reply",
       "只看出过错的": "Errors only",
       "跑完": "Finished",

@@ -7025,6 +7025,32 @@ const GATE_CHECKS = `
     const arkHead = [...mpo.querySelectorAll(".ch-head[data-chan]")].find((x) => x.dataset.chan === "ark");
     ok("夹具里的方舟渠道卡已渲染", !!arkHead);
     arkHead.click();
+    const card = mpo.querySelector('.ch-head[data-chan="ark"]').closest(".ch-card");
+    const keyField = card.querySelector(".ck-input");
+    const keyTest = card.querySelector(".ck-test");
+    const fetchTest = window.fetch;
+    let probe;
+    window.fetch = async (url, init) => {
+      probe = { url, ...JSON.parse(init.body) };
+      return { json: async () => ({ ok: true, model: "假模型", ms: 5 }) };
+    };
+    try {
+      keyField.value = "draft-test-key";
+      await keyTest.onclick();
+      ok("渠道测活保留待保存的 Key，并明确提示对话仍用已存的 Key",
+        probe.url === "/api/provider-test" && probe.api_key === "draft-test-key"
+        && card.querySelector(".ck-input") === keyField && keyField.value === "draft-test-key"
+        && card.querySelector(".ch-pill").textContent === "临时测试"
+        && card.querySelector(".ch-res").textContent.includes("请点保存"));
+      keyField.value = "";
+      keyField.dispatchEvent(new Event("input"));
+      ok("改动草稿时收起旧的测试结果", !card.querySelector(".ch-pill") && !card.querySelector(".ch-res"));
+      await keyTest.onclick();
+      ok("测已保存的配置时展示常规结果", probe.api_key === "" && !card.querySelector(".ch-res").textContent.includes("请点保存"));
+    } finally {
+      chanTest.delete("ark");
+      window.fetch = fetchTest;
+    }
     const shortcut = mpo.querySelector('[data-add-media-cap="image"][data-chan="ark"]');
     ok("展开渠道后，能从渠道卡直接添加媒体模型", !!shortcut);
     if (shortcut) {
