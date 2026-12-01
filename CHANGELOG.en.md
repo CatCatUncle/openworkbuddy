@@ -9,7 +9,7 @@ each message says *why*, not *which file*, so it reads better than this list.
 
 ## 2026
 
-- **Dec 1** v0.21.0: Start the first model request alongside the workspace scan and attempt history compaction once per step. Discover skills by task or by name and load their instructions on demand. Add follow-ups to running or queued tasks. The CLI can list sessions, resume an exact session, emit structured output, and set provider-specific reasoning effort. Web and desktop expose reasoning controls for supported models.
+- **Dec 1** v0.21.1: Start the first model request alongside the workspace scan and attempt history compaction once per step. Discover skills by task or by name and load their instructions on demand. Add follow-ups to running or queued tasks. The CLI can list sessions, resume an exact session, emit structured output, and set provider-specific reasoning effort. Web and desktop expose reasoning controls for supported models.
 
 - **Nov 30** v0.20.2: Recognize provider concurrency limits and honor Retry-After with a countdown. Trim older, recoverable tool results before requesting a summary. Show the first streamed text sooner. Connection tests preserve an unsaved key and explain when chat will use it.
 
