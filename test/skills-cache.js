@@ -114,13 +114,13 @@ const find = (name) => skills.loadSkills().find((s) => s.name === name);
     agent: { max_steps: 6, tool_timeout_ms: 30000, ask_user_timeout_ms: 30000, skill_gate: true },
     decide: { api_key: "假 Key，这趟根本不发网络" },
   };
-  // 开工前那道闸问的判断模型也换成假的：挑 s-03，确定度 0.9（这样闸那条路上的两次 getSkills 都走到）
+  // 开工前那道闸问的判断模型也换成假的：挑 s-03，确定度 0.9。
   const realAsk = jev.askMetered;
   const { PICK_KEY } = require(mod("skill-gate"));
   jev.askMetered = async () => ({ ok: true, answers: [{ key: PICK_KEY, value: "s-03", sure: 0.9 }] });
   ok(jev.status(cfg).ready === true, "（前置）这份假配置在 jev 眼里算配好了，闸那条路真会走到");
 
-  /** 一轮 = 系统提示词 + 开工前的闸（问一次判一次）+ 模型 use_skill 一次 + 收尾，四处 getSkills 都走到 */
+  /** 一轮读一份目录给候选和自动选择，随后显式调用 use_skill 时重新核对目录。 */
   const oneTurn = async (i) => {
     let step = 0;
     const seen = [];
@@ -168,7 +168,7 @@ const find = (name) => skills.loadSkills().find((s) => s.name === name);
   ok(on[0].skill >= N_ALL, `第 1 轮整张表读了一遍（${on[0].skill} 次 ≥ ${N_ALL} 个技能）`, on[0].skill);
   ok(on.slice(1).every((t) => t.skill === 0), "★第 2～10 轮一个 skill.md 都没再读★", on.map((t) => t.skill));
   ok(on.slice(1).every((t) => t.all <= on[0].all), "★第 2～10 轮每轮的 readFileSync 都不超过第 1 轮★（验收那一条）", on.map((t) => t.all));
-  ok(off.every((t) => t.skill >= 4 * N_ALL), `★反向对照★ 缓存关掉：每轮都把整张表重读至少 4 遍（≥ ${4 * N_ALL} 次）`, off.map((t) => t.skill));
+  ok(off.every((t) => t.skill === 2 * N_ALL), `缓存关掉时也只查两次目录（候选和自动选择复用同一份目录）`, off.map((t) => t.skill));
   const cum = off.reduce((acc, t) => (acc.push((acc[acc.length - 1] || 0) + t.skill), acc), []);
   ok(off.every((t) => t.skill === off[0].skill) && cum[9] === 10 * off[0].skill, `★反向对照★ 累计次数跟着轮数线性涨：${cum.join(" → ")}`, cum);
   ok(off.slice(1).some((t) => t.all > on[0].all) || off.slice(1).reduce((n, t) => n + t.all, 0) > on.slice(1).reduce((n, t) => n + t.all, 0) * 3,

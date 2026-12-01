@@ -513,7 +513,7 @@ const serverOf = (att) => JSON.parse(fs.readFileSync(att.runOpts.mcpConfigPath, 
     ok(b && !b.isError && !/不执行/.test(b.text), "MCP：文件改好后下一条直接执行，不用重开引擎", b);
   }
 
-  section("⑩ 提示词说真话：清单就是借出去的那份，技能一个不落带路径，owb 的说明看得全、敲错了给近似名");
+  section("⑩ 工具提示与借出清单一致，技能候选有上限，完整索引可在本机查询");
   {
     const tools = require(mod("tools"));
     const engines = require(mod("engines"));
@@ -532,7 +532,9 @@ const serverOf = (att) => JSON.parse(fs.readFileSync(att.runOpts.mcpConfigPath, 
       // owb 脚本和 MCP 配置都是跑完就删：三处清单得趁现在拿
       const first = String((o.env && o.env.PATH) || "").split(path.delimiter)[0];
       const shim = path.join(first, "owb");
-      seen = { prompt: o.systemPrompt || "", addDirs: o.addDirs || [], mcp: null, owb: null };
+      seen = { prompt: o.systemPrompt || "", request: o.prompt, resumeId: o.resumeId, addDirs: o.addDirs || [], mcp: null, owb: null };
+      seen.skillPath = /^本地技能索引：(.+)$/m.exec(seen.prompt)?.[1];
+      if (seen.skillPath) seen.skillIndex = fs.readFileSync(seen.skillPath, "utf8");
       if (o.mcpConfigPath) seen.mcp = mcpList(JSON.parse(fs.readFileSync(o.mcpConfigPath, "utf8")).mcpServers[bridge.SERVER_NAME]).names;
       if (SH && fs.existsSync(shim)) { const l = owb(shim, ["list"]); seen.owb = l.code === 0 ? listedNames(l.out) : null; seen.owbOut = l.out; }
       return { finalText: "好", usage: {}, stopped: null, sessionId: null };
@@ -552,7 +554,13 @@ const serverOf = (att) => JSON.parse(fs.readFileSync(att.runOpts.mcpConfigPath, 
         const fakeLLM = { provider: "mock", model: "scripted", async chat() { return { text: "内置答的", toolCalls: [], stopReason: "end" }; } };
         const rt = createAgentRuntime({ config: { ...cfg, agent: { engine: id, max_steps: 3, engine_options: { [id]: { model: "m1", ...((cfg.opts) || {}) } } } }, llm: fakeLLM, mcpManager: new McpManager(), experts: [] });
         seen = null;
-        await rt.runTask({ history: [{ role: "user", content: "干活" }], emit() {} });
+        const pending = cfg.pending || [];
+        await rt.runTask({
+          history: [{ role: "user", content: "用 /fx-45 干活" }],
+          engineSession: cfg.resumeId,
+          getInterject: () => pending.splice(0),
+          emit() {},
+        });
         return await fn(seen || {});
       } finally {
         messages.binary = realBinary;
@@ -577,13 +585,13 @@ const serverOf = (att) => JSON.parse(fs.readFileSync(att.runOpts.mcpConfigPath, 
 
       const lines = skillLines(s.prompt);
       const n = skills.loadSkills().length;
-      ok(n >= 45 && lines.length === n, `★技能一个不落：${lines.length}/${n}★`, lines.slice(-3));
-      const paths = lines.map((l) => l.split(" → ").pop());
-      ok(paths.every((p) => path.isAbsolute(p) && fs.existsSync(p)), "每条后面都是正文的完整路径，而且真有这个文件", paths.filter((p) => !fs.existsSync(p)).slice(0, 3));
-      ok(paths.some((p) => p.endsWith(path.join("fx-45", "SKILL.md"))), "正文叫 SKILL.md 的，路径照盘上的真名给", paths.filter((p) => p.includes("fx-45")));
+      ok(n >= 45 && lines.length <= 8 && lines.some((line) => line.startsWith("- fx-45")), "提示词最多 8 条，点名的后装技能照样命中", lines);
+      const paths = String(s.skillIndex || "").trim().split("\n").map((l) => l.split(" → ").pop());
+      ok(paths.length === n && paths.every((p) => path.isAbsolute(p) && fs.existsSync(p)), "本地索引保留全部合法技能路径");
+      ok(paths.some((p) => p.endsWith(path.join("fx-45", "SKILL.md"))), "索引保留正文真实文件名");
       const block = s.prompt.slice(s.prompt.indexOf("## 你会的技能"));
-      ok(!/library_list|library_read|还有 \d+ 个没列/.test(block.split("\n").slice(0, 4).join("\n")), "不再叫它拿资料库工具去翻技能，也不截断", block.slice(0, 300));
-      ok(s.addDirs.includes(skills.SKILLS_DIR) && s.addDirs.includes(skills.PLUGINS_DIR), "--add-dir 带上技能库和插件目录（插件带的技能正文在那儿）", s.addDirs);
+      ok(!/library_list|library_read/.test(block) && s.skillPath && !fs.existsSync(s.skillPath), "使用本地技能索引，任务结束时清理", block.slice(0, 300));
+      ok(s.skillPath && s.addDirs.includes(path.dirname(s.skillPath)) && s.addDirs.includes(skills.SKILLS_DIR) && s.addDirs.includes(skills.PLUGINS_DIR), "--add-dir 带上索引、技能库和插件目录", s.addDirs);
 
       ok(/自动改文件/.test(s.prompt) && /被拒一次就别换个写法再试/.test(s.prompt), "★claude 按「自动改文件」跑：提示词说清命令会被拒、被拒就停★");
       ok(/Read 读图片文件/.test(s.prompt) && !/view_image/.test(s.prompt), "claude：看图用它自己的 Read，look_at_image 只兜底");
@@ -605,6 +613,10 @@ const serverOf = (att) => JSON.parse(fs.readFileSync(att.runOpts.mcpConfigPath, 
     await withStub("codex", {}, async (s) => {
       ok(/view_image/.test(s.prompt) && !/Read 读图片文件/.test(s.prompt), "codex：看图用它自带的 view_image");
       ok(!/被拒一次就别换个写法再试/.test(s.prompt), "codex 没有 claude 那套审批，不说那句");
+    });
+    await withStub("codex", { resumeId: "saved-thread", pending: ["先保留原文件", "封面用蓝色"] }, async (s) => {
+      ok(s.resumeId === "saved-thread" && /用 \/fx-45 干活[\s\S]*先保留原文件[\s\S]*封面用蓝色/.test(s.request),
+        "本机引擎续跑时首个请求按顺序带上原任务和所有等待期间的补充", s.request);
     });
 
     // owb：help 写在哪儿都认，只打说明不执行；清单里说明被截了要说一声；敲错名给近似名

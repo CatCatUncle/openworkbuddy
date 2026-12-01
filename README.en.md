@@ -259,6 +259,12 @@ openworkbuddy "write my weekly report" # one-shot: runs and exits
 openworkbuddy # interactive: type / for the command menu
 cat error.log | openworkbuddy "what is this" # pipe: stdin becomes material
 openworkbuddy -q "write my weekly report" > report.md # just the report, no progress bars
+openworkbuddy run --no-stdin -q "write my weekly report" > report.md # skip stdin in scripts
+openworkbuddy paths config # print only the config path
+openworkbuddy models # list configured models and channels offline
+openworkbuddy models test "My Qwen gateway" # send one fixed ping to the selected channel
+openworkbuddy sessions --search "sales data" # search desktop and terminal sessions locally
+openworkbuddy run -m "My Qwen gateway" "write my weekly report" # select a named model for this run
 ```
 
 One-shot and pipe mode **never** ask you questions, so scripts and cron don't hang. Exit codes mean something: `0` success, `1` task failed, `2` bad arguments, `130` Ctrl+C — so `openworkbuddy doctor && npm start` stops a misconfigured machine before it starts.
@@ -277,6 +283,7 @@ The built-in Agent alternates model decisions and tool execution, with concurren
 
 ## What's new
 
+- **Dec 1** v0.21.0: Start replies sooner, add follow-ups to running or queued tasks, load skills on demand, and list CLI sessions as JSON.
 - **Nov 30** v0.20.2: Honor model retry timing, skip unnecessary summaries, and show the first reply sooner.
 - **Nov 23** v0.20.1: Give editing and annotation distinct icons and fix missing files and inaccurate counts in This chat.
 

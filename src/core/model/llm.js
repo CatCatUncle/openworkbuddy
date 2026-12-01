@@ -222,7 +222,7 @@ function hostOf(baseUrl) {
   try { return new URL(b).host.replace(/:\d+$/, ""); } catch { return ""; }
 }
 
-function resolveKey(cfg, which) {
+function resolveKey(cfg, which, { quiet = false } = {}) {
   const own = String((cfg && cfg.api_key) || "").trim();
   if (own) return own;
   const named = channelEnvName(cfg && cfg.channel);
@@ -236,7 +236,7 @@ function resolveKey(cfg, which) {
   // 本机地址不唠叨：绝大多数是 Ollama，它压根不要 Key（下面会兜底成 "ollama"），
   // 为它每次开机刷一条警告纯属噪音。本机网关真要 Key 的，在设置页填一次就完事
   if (/^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[?::1\]?)$/i.test(host)) return "";
-  if (!warnedEnvSkip.has(host)) {
+  if (!quiet && !warnedEnvSkip.has(host)) {
     warnedEnvSkip.add(host);
     console.warn(
       `[模型] 渠道「${(cfg && cfg.name) || host}」没填 Key，环境变量 ${rule.env} 也没用上——` +
@@ -1088,7 +1088,7 @@ async function responsesChat(cfg, { system, history, tools, toolChoice, onTextDe
     signal,
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({
-      ...(think.reasoning_effort ? { reasoning: { effort: think.reasoning_effort } } : {}),
+      ...(think.reasoning ? { reasoning: think.reasoning } : think.reasoning_effort ? { reasoning: { effort: think.reasoning_effort } } : {}),
       ...(cap ? { max_output_tokens: cap } : {}),
       ...(cfg.extra_body || {}),
       model: cfg.model,
@@ -1247,11 +1247,7 @@ function geminiBlocked(chunk) {
 async function geminiChat(cfg, { system, history, tools, toolChoice, onTextDelta, onActivity, signal }) {
   const key = headerKey(cfg, "gemini");
   const useStream = cfg.stream !== false;
-  const lv = thinking.norm(cfg.thinking);
-  const on = ["low", "medium", "high"].includes(lv);
-  // 思考：auto 什么都不发；要它想就给预算；关的话只有 flash 系关得掉（pro 系最低也要想，发 0 会 400）
-  const thinkingConfig = on ? { thinkingBudget: thinking.QWEN_BUDGET[lv] }
-    : lv === "off" && /flash/i.test(cfg.model) ? { thinkingBudget: 0 } : null;
+  const { thinkingConfig } = thinking.planFor({ ...cfg, provider: "gemini" }, cfg.thinking).params;
   const cap = outputCap(cfg);
   const url = `${geminiRoot(cfg.base_url)}/models/${encodeURIComponent(cfg.model)}:${useStream ? "streamGenerateContent?alt=sse" : "generateContent"}`;
   const resp = await fetch(url, {
@@ -1367,10 +1363,7 @@ function toOllamaMessages(system, rawHistory) {
 
 async function ollamaChat(cfg, { system, history, tools, toolChoice, onTextDelta, onActivity, signal }) {
   const useStream = cfg.stream !== false;
-  const lv = thinking.norm(cfg.thinking);
-  // think 只在明确要开 / 要关时发：不带思考的模型收到 think:true 会直接报错
-  const think = ["low", "medium", "high"].includes(lv) ? { think: true }
-    : lv === "off" && /qwen3|deepseek-r1|gpt-oss|magistral|qwq/i.test(cfg.model) ? { think: false } : {};
+  const think = thinking.planFor({ ...cfg, provider: "ollama" }, cfg.thinking).params;
   const cap = outputCap(cfg);
   const key = headerKey(cfg, "openai");
   const resp = await fetch(`${ollamaRoot(cfg.base_url)}/api/chat`, {
@@ -1470,6 +1463,62 @@ function pingRequest(m) {
   return { url: tidy(m.base_url, "https://api.openai.com/v1") + "/chat/completions", headers: auth, body: { model: m.model, max_tokens: 8, stream: false, messages: [{ role: "user", content: "ping" }] } };
 }
 
+/** CLI 测试只报告状态，不显示上游回显的正文、地址或凭据。 */
+async function testChatConnection(entry) {
+  const start = Date.now();
+  const result = (code, status, message) => ({ ok: code === "ok", code, status, ms: Date.now() - start, message });
+  const format = entry.provider;
+  const service = ["anthropic", "gemini"].includes(format) ? format : "openai";
+  let key;
+  try { key = cleanKey(resolveKey(entry, service, { quiet: true }), entry); }
+  catch { return result("invalid_key", 0, "Key 含非法字符，请到设置 → 模型重新粘贴。"); }
+  let request;
+  let endpoint;
+  try {
+    request = pingRequest({ ...entry, api_key: key });
+    endpoint = new URL(request.url);
+    if (!["http:", "https:"].includes(endpoint.protocol) || endpoint.username || endpoint.password ||
+        (entry.base_url && !/^https?:\/\//i.test(entry.base_url.trim()))) throw new Error();
+  } catch {
+    return result("invalid_url", 0, "渠道地址无效，请检查 HTTP(S) 接口地址。");
+  }
+  if (!["anthropic", "gemini", "ollama", "openai-responses"].includes(format) &&
+      outputCapField({ base_url: endpoint.href }) === "max_completion_tokens") {
+    delete request.body.max_tokens;
+    request.body.max_completion_tokens = 16;
+  }
+  const signal = AbortSignal.timeout(12000);
+  try {
+    const response = await fetch(request.url, {
+      method: "POST", headers: request.headers, body: JSON.stringify(request.body), signal, redirect: "manual",
+    });
+    const { status } = response;
+    const type = response.headers.get("content-type") || "";
+    if (response.body) await response.body.cancel().catch(() => {});
+    if (response.ok) {
+      if (!/(?:\/|\+)json(?:\s*;|$)/i.test(type)) {
+        return result("unexpected_response", status, "上游没有返回 JSON。确认填写的是模型 API 地址，例如网关的 /v1，而不是登录页。");
+      }
+      return result("ok", status, "模型连接成功。");
+    }
+    switch (status) {
+    case 401:
+      return key ? result("authentication", status, "上游不接受这条渠道的 Key。检查是否过期、被撤回或配到了别家。") :
+        result("missing_key", status, "上游要求凭据。请到设置 → 模型为这条渠道填写 Key。");
+    case 402: return result("billing", status, "上游要求付费。到渠道控制台检查余额和付费状态。");
+    case 403: return result("forbidden", status, "上游拒绝访问。检查 Key 的权限、模型是否开通及网关访问规则。");
+    case 404: return result("not_found", status, "接口或模型找不到。核对渠道地址、接口协议和型号 ID。");
+    case 429: return result("rate_limited", status, "上游限制了请求。检查并发、速率或额度，稍后再试。");
+    default:
+      if (status >= 300 && status < 400) return result("redirect", status, "渠道返回了重定向。请在设置中填写最终接口地址。");
+      return result("http_error", status, "上游返回错误。检查渠道地址、接口协议和服务状态。");
+    }
+  } catch {
+    return signal.aborted ? result("timeout", 0, "12 秒内未收到响应。检查网络、代理和渠道可用性。") :
+      result("network", 0, "连接上游失败。检查网络、DNS、代理和 TLS。");
+  }
+}
+
 // ---------- 统一入口 ----------
 
 /**
@@ -1488,26 +1537,32 @@ function createLLM(config) {
     return {
       provider: entry.name || entry.provider || "openai",
       model: entry.model,
+      thinkingStatus: () => thinking.describe(picked, level),
       contextWindow: contextWindowOf(entry, entry.model),
       chat: (args) => chatWithRetry(chat, args),
     };
   }
 
   const provider = config.provider;
+  const level = (config.agent || {}).thinking || "auto";
   if (provider === "anthropic") {
+    const entry = { ...config.anthropic, provider, thinking: config.anthropic.thinking || level };
     return {
       provider,
       model: config.anthropic.model,
       contextWindow: contextWindowOf(config.anthropic, config.anthropic.model),
-      chat: (args) => chatWithRetry((a) => anthropicChat(config.anthropic, a), args),
+      thinkingStatus: () => thinking.describe({ ...config.anthropic, provider }, level),
+      chat: (args) => chatWithRetry((a) => anthropicChat(entry, a), args),
     };
   }
   if (provider === "openai") {
+    const entry = { ...config.openai, provider, thinking: config.openai.thinking || level };
     return {
       provider,
       model: config.openai.model,
       contextWindow: contextWindowOf(config.openai, config.openai.model),
-      chat: (args) => chatWithRetry((a) => openaiChat(config.openai, a), args),
+      thinkingStatus: () => thinking.describe({ ...config.openai, provider }, level),
+      chat: (args) => chatWithRetry((a) => openaiChat(entry, a), args),
     };
   }
   throw new Error(`未知 provider: ${provider}（可选 anthropic / openai）`);
@@ -1774,5 +1829,5 @@ async function probeEmbedding({ base_url, api_key, model, provider }, opts = {})
   return { ok: true, dims: v.embedding.length, base_url: b };
 }
 
-module.exports = { createLLM, createEmbedder, probeEmbedding, embedCandidates, embedChannels, embedHostable, embedSuggest, anthropicBase, cleanKey, contextWindowOf, pingRequest, _internals: {
+module.exports = { createLLM, createEmbedder, probeEmbedding, embedCandidates, embedChannels, embedHostable, embedSuggest, anthropicBase, cleanKey, contextWindowOf, pingRequest, testChatConnection, _internals: {
   responsesChat, geminiChat, ollamaChat, chatFor, toResponsesInput, toGeminiContents, toOllamaMessages, geminiSchema, ollamaRoot, geminiRoot, ollamaCtx, chatWithRetry, RETRY_DELAYS, anthropicSystemBlocks, parseWindowSize, CONTEXT_WINDOW_DEFAULT, CONTEXT_WINDOW_GUESS_MAX, resolveKey, headerKey, cleanKey, channelEnvName, warnedEnvSkip, markEmbedChannelDead, forgetEmbedChannelDead, embedChannelDead, deadEmbedChannels, warnedLeakedPairs, rescueLeakedToolCalls, createLeakGuard, openaiChat, EMBED_KNOWN, EMBED_BATCH_DEFAULT, embedCandidates, repairToolPairs, toOpenAIMessages, toAnthropicMessages, keepBadArgs, parseToolArgs, sliceFirstObject, sendableHistory, outputCap, outputCapField, DEFAULT_MAX_TOKENS } };

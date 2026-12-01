@@ -13255,6 +13255,10 @@ const COMPOSER_STUBS = [
   "function handleApprovalShortcut() { return false; }",
   "const pendingAttach = [];",
   "let sessionId = 's1'; const sessionQueues = new Map();",
+  "const runningSessions = new Map(); let finishNote, noteOptions;",
+  "function askText(o) { noteOptions = o; return new Promise(r => { finishNote = r; }); }",
+  "function toast() {}",
+  "function runTurn(sid, text, mode, regen, shown, retried, adopt) { CALLS.push({ sid, text, mode, adopt }); runningSessions.set(sid, {}); }",
   "const qOf = (sid) => { let q = sessionQueues.get(sid); if (!q) { q = []; sessionQueues.set(sid, q); } return q; };",
   // 「任务在跑时再发一条」是插队还是排队。真源码里这两个在 app-01.js（带 localStorage 落盘），
   // 这里只要行为，不要存储——存储那一半由下面的 localStorage 往返那一节单独验
@@ -13399,6 +13403,28 @@ const COMPOSER_CHECKS = `
   ok("排队中的消息显示成 chip，提示仍在", bar.querySelectorAll(".q-chip").length === 1 && bar.querySelector(".q-chip .qt").textContent.includes("页脚") && !!bar.querySelector(".qb-hint"));
   bar.querySelector(".q-chip .qx").click();
   ok("点 ✕ 取消这条排队消息", bar.querySelectorAll(".q-chip").length === 0 && sessionQueues.get("s1").length === 0);
+
+  const uploads = [{ sid: "s_upload", path: "source.txt" }];
+  const first = { text: "原任务", mode: "plan", adopt: uploads };
+  const next = { text: "下一条", mode: "ask" };
+  sessionQueues.set("s1", [first, next]);
+  renderQueueBar();
+  bar.querySelector(".q-chip .qa").click();
+  const beforeNotes = CALLS.length;
+  drainQueue("s1");
+  ok("补充时保留队首和顺序，可输入多行", noteOptions.multiline && CALLS.length === beforeNotes && qOf("s1")[0] === first);
+  finishNote("第一点\\n第二点");
+  await Promise.resolve();
+  ok("补充和原任务一次发送，沿用原模式和附件，后续队列不动",
+    CALLS.length === beforeNotes + 1 && CALLS[beforeNotes].text === "原任务\\n\\n【补充要求】\\n第一点\\n第二点" &&
+    CALLS[beforeNotes].mode === "plan" && CALLS[beforeNotes].adopt === uploads && qOf("s1")[0] === next);
+  bar.querySelector(".q-chip .qa").click();
+  finishNote(null);
+  await Promise.resolve();
+  ok("取消补充不改任务，也不重复发送", !next.editing && !next.notes && CALLS.length === beforeNotes + 1);
+  runningSessions.delete("s1");
+  sessionQueues.set("s1", []);
+  renderQueueBar();
 
   // ---- 输入法选词时的回车：是上屏，不是发送 ----
   // 拼音打到一半按回车，是把字母原样放进框里；以前这一下直接当发送，半截拼音成了一整条消息
@@ -18733,6 +18759,27 @@ app.whenReady().then(async () => {
       const names13 = await win13.webContents.executeJavaScript(IC_BOOT + COMPOSER_STUBS + "\n" + COMPOSER_SRC + "\n" + COMPOSER_CHECKS, true);
       for (const n of names13) console.log("  ✓ " + n);
       console.log(`✅ 前端：运行中的输入框（提示讲清插话/停下/并行·停止是真按钮·一颗键按有没有字切停下/插一句·提示语跟忙闲·发完自动回停下）${names13.length} 项通过`);
+      const thinkingSrc = APP01_NAV.slice(APP01_NAV.indexOf("const quickThinkLabel ="), APP01_NAV.indexOf("async function renderQuickThinking()"));
+      await win13.webContents.executeJavaScript(`(async () => {
+        let current = "low", locked = "", saved = [];
+        const levels = ["auto", "off", "low", "medium", "high"].map(level =>
+          ({ level, label: level, note: level === "off" ? "网关不支持关闭" : level, supported: level !== "off" }));
+        const fetch = async () => ({ ok: true, json: async () => ({ current, locked, target: "测试中转站", levels }) });
+        const saveSettings = async patch => { current = patch.agent.thinking; saved.push(current); return current !== "medium"; };
+        ${thinkingSrc}
+        const host = document.createElement("div");
+        document.body.append(host);
+        await renderThinkingSlider(host);
+        const slider = host.querySelector('input[type=range]');
+        if (!slider || slider.value !== "2" || slider.disabled) throw new Error("思考强度滑动条没有显示当前档");
+        slider.value = "1"; await slider.onchange();
+        if (saved.length || slider.value !== "2" || !host.textContent.includes("网关不支持关闭")) throw new Error("不适用的档位静默保存了");
+        slider.value = "4"; await slider.onchange();
+        if (saved.join() !== "high" || slider.value !== "4" || !host.textContent.includes("测试中转站")) throw new Error("保存后没有显示当前渠道和档位");
+        locked = "手动参数覆盖"; await renderThinkingSlider(host);
+        if (!host.querySelector('input[type=range]').disabled || !host.textContent.includes(locked)) throw new Error("固定思考参数没有显示原因");
+      })()`, true);
+      console.log("✅ 前端：思考强度滑条保存可用档，第三方不支持时给出原因，模型固定参数会提示");
     } finally {
       if (!win13.isDestroyed()) win13.destroy();
     }

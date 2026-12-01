@@ -46,10 +46,67 @@ const MSG_CHARS = 600;
 const BRIEF_CHARS = 80;
 /** 选项最多摆这么多个技能：再多，单选题本身就成了大海捞针。按清单顺序取前几个。 */
 const SKILL_MAX = 24;
+const INLINE_MAX = 12;
+const MATCH_MAX = 8;
+const IGNORE = new Set(["the", "and", "with", "for", "skill", "use", "帮我", "我要", "可以", "一下", "这个", "那份", "技能", "使用"]);
 
 const cut = (v, n) => String(v == null ? "" : v).trim().slice(0, n);
 const brief = (d) => { const t = String(d || "").replace(/\s+/g, " ").trim(); return t.length > BRIEF_CHARS ? t.slice(0, BRIEF_CHARS) + "…" : t; };
 const names = (skills) => (Array.isArray(skills) ? skills : []).map((s) => cut(s && s.name, 80)).filter(Boolean);
+
+function terms(value, max = 1100) {
+  const words = new Set();
+  for (const chunk of cut(value, max).toLowerCase().match(/[a-z0-9]+|\p{Script=Han}+/gu) || []) {
+    const chars = Array.from(chunk);
+    if (chars.length < 2) continue;
+    if (/^\p{Script=Han}/u.test(chunk)) {
+      for (let i = 1; i < chars.length; i++) words.add(chars[i - 1] + chars[i]);
+    } else if (!/^\d+$/.test(chunk)) words.add(chunk);
+  }
+  for (const word of IGNORE) words.delete(word);
+  return words;
+}
+
+/** 只在本机比较名称和简介，不读模型、不加载技能正文。 */
+function relevant(skills, message, max = MATCH_MAX) {
+  const query = terms(message);
+  const explicit = named(message, skills);
+  if (!query.size && !explicit) return [];
+  const scored = [];
+  for (const skill of skills) {
+    if (skill.name === explicit) { scored.push({ skill, score: Infinity }); continue; }
+    const labels = terms(skill.name);
+    const detail = terms(skill.description);
+    let score = 0;
+    for (const term of query) {
+      if (labels.has(term)) score += 4;
+      else if (detail.has(term)) score++;
+    }
+    if (score) scored.push({ skill, score });
+  }
+  return scored.sort((a, b) => b.score - a.score).slice(0, max).map((r) => r.skill);
+}
+
+function catalog(skills, message) {
+  if (skills.length <= INLINE_MAX) return skills;
+  return relevant(skills, message);
+}
+
+function catalogBlock(skills, message) {
+  if (!skills.length) return "";
+  const rows = catalog(skills, message).map((s) => `- ${cut(s.name, 100)}：${brief(s.description)}`);
+  const header = skills.length <= INLINE_MAX ? "可用技能" : "本轮相关技能候选";
+  const how = "任务匹配或用户点名时，先用 use_skill 的 name 加载正文。候选没命中时，可以用 use_skill 的 query 按关键词查询完整技能库；普通问答直接回答。";
+  return `\n\n## ${header}\n${[...rows, how].join("\n")}`;
+}
+
+function searchCatalog(skills, query) {
+  const matches = relevant(skills, query, MATCH_MAX + 1);
+  if (!matches.length) return "没有匹配的技能。可以换关键词，或用已知的准确名称加载。";
+  const rows = matches.slice(0, MATCH_MAX).map((s) => `- ${cut(s.name, 100)}：${brief(s.description)}`);
+  if (matches.length > MATCH_MAX) rows.push("还有更多匹配，请缩小关键词范围。");
+  return "找到这些技能。用 use_skill 的 name 加载需要的正文。\n" + rows.join("\n");
+}
 
 /**
  * 用户在这句话里点没点名。点了就返回那个技能名，没点返回空串。
@@ -95,12 +152,12 @@ function route({ on, ready, message, skills, loaded, depth } = {}) {
   const list = names(skills);
   if (!list.length) return { route: "none" };
   if (Number(depth) > 0) return { route: "none" };
-  const nLoaded = typeof loaded === "number" ? loaded : loaded ? Array.from(loaded).length : 0;
-  if (nLoaded > 0) return { route: "none" };
   const msg = cut(message, MSG_CHARS + 400);
   if (!msg) return { route: "none" };
   const hit = named(msg, skills);
   if (hit) return { route: "named", name: hit };
+  const nLoaded = typeof loaded === "number" ? loaded : loaded ? Array.from(loaded).length : 0;
+  if (nLoaded > 0) return { route: "none" };
   if (on !== true) return { route: "skip" };   // 开关默认关；写成别的值（字符串、1）都不算开
   if (!ready) return { route: "skip" };        // 没配判断模型
   return { route: "judge" };
@@ -173,6 +230,6 @@ function loadedNote(name, text) {
 }
 
 module.exports = {
-  named, route, pickQuestions, pickState, readPick, skillBlock, loadedNote,
+  named, route, pickQuestions, pickState, readPick, skillBlock, loadedNote, catalog, catalogBlock, searchCatalog, relevant,
   PICK_KEY, NONE, PICK_MIN, MSG_CHARS, SKILL_MAX, BLOCK_MAX,
 };

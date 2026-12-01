@@ -807,8 +807,7 @@ function pairOrigins(req) {
     url: `${proto}://${c.address}${port ? ":" + port : ""}`,
     iface: c.iface,
   }));
-  if (out.length) return out;
-  return host ? [{ host, url: `${proto}://${host}`, iface: "" }] : [];
+  return out;
 }
 
 /** 从 UA 里猜一个人看得懂的设备名。猜不出就叫「未知设备」，不编 */

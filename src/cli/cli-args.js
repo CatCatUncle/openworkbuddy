@@ -26,7 +26,7 @@ const path = require("path");
  * 用户在网页上天天用的模式，到了终端里说没有。modes.js 是纯数据文件，引它不违反上面那条「纯」。
  *
  * 这个文件是纯的：不读文件、不碰 process、不退出。它只把 argv 变成
- * { opts, words, problems }，要不要退出、退出码多少，由 cli.js 决定——
+ * { opts, words, problems, subcommand }，要不要退出、退出码多少，由 cli.js 决定——
  * 这样每一句报错都能在测试里拿字符串对，而不是靠起一个进程去撞。
  */
 
@@ -46,15 +46,16 @@ const PERM_ARG = PERM_IDS.join("|"); // 跟 MODE_ARG 一个写法：不带尖括
  * 另外 kv: true 表示值必须长成 名字=值（-i product=智能水杯），没等号当场报错。
  */
 const FLAGS = [
-  { long: "project", type: "str", key: "project", arg: "<项目名>", desc: "新任务归属到桌面端已有项目；默认按启动目录匹配，续接保留原项目" },
+  { long: "project", type: "str", key: "project", arg: "<项目名>", desc: "指定桌面端已有项目；列会话和自动续接时按项目筛选" },
   { long: "mode", type: "enum", key: "mode", arg: MODE_ARG, choices: MODE_IDS, desc: "执行模式（默认 craft）" },
   { long: "perm", type: "enum", key: "perm", arg: PERM_ARG, choices: PERM_IDS, desc: "这一次放多少权（默认按配置，改不了配置文件）" },
   { long: "workspace", short: "C", type: "str", key: "workspace", arg: "<目录>", desc: "这次在哪个目录干活（只影响本次，不改配置）" },
   { long: "file", short: "f", type: "strs", key: "files", arg: "<路径>", desc: "带一个文件/图片一起问，可以重复写几次" },
   { long: "continue", short: "c", type: "bool", key: "cont", value: true, desc: "续接最近一次 CLI 会话" },
   { long: "session", type: "str", key: "session", arg: "<id>", desc: "续接指定会话" },
-  { long: "list", type: "optnum", key: "list", arg: "[n]", fallback: 10, desc: "列出最近 n 个 CLI 会话（默认 10）" },
-  { long: "model", type: "str", key: "model", arg: "<名字>", desc: "这一次用哪个模型（配置里 models 的名字或 id；不改配置）" },
+  { long: "list", type: "optnum", key: "list", arg: "[n]", fallback: 10, desc: "列出最近 n 个会话（默认 10，含桌面会话）" },
+  { long: "search", type: "str", key: "search", arg: "<关键词>", desc: "在 sessions 或 --list 中搜索本机会话" },
+  { long: "model", short: "m", type: "str", key: "model", arg: "<名字>", desc: "本次使用的模型名称或唯一型号 ID；用 models 查看" },
   { long: "max-steps", type: "num", key: "maxSteps", arg: "<n>", max: 500, desc: "这一次最多走几步（默认按配置，上限 500）" },
   { long: "profile", type: "str", key: "profile", arg: "<code|office>", desc: "这一次按写代码还是办公跑；不写就看目录，代码仓库里按写代码" },
   { long: "append-system", type: "str", key: "appendSystem", arg: "<文字>", desc: "给这一次追加一段规矩，比如「只用 TypeScript」" },
@@ -62,6 +63,7 @@ const FLAGS = [
   { long: "quiet", short: "q", type: "bool", key: "quiet", value: true, desc: "只输出最终答案，不打进度" },
   { long: "verbose", type: "bool", key: "verbose", value: true, desc: "显示工具输出、启动诊断和完整用量（默认简洁显示）" },
   { long: "raw", type: "bool", key: "raw", value: true, desc: "答案原样输出 Markdown，不在终端里渲染" },
+  { long: "no-stdin", type: "bool", key: "readStdin", value: false, desc: "单发时跳过标准输入，适合脚本和后台任务" },
   { long: "no-mcp", type: "bool", key: "mcp", value: false, desc: "跳过 MCP 连接器，启动更快" },
   { long: "ask-remote", type: "bool", key: "askRemote", value: true, desc: "没人坐在终端前也允许 agent 提问，答案从手机上给" },
   { long: "allow", type: "strs", key: "allow", arg: "<规则>", desc: "这一趟预先点头的一类操作，可以写几次：npm test、write、code、danger:git-force-push" },
@@ -74,6 +76,9 @@ const FLAGS = [
 
 /** 子命令表。帮助里那一段也是从这儿长出来的 */
 const SUBS = [
+  { name: "run", usage: 'openworkbuddy run ["任务"]', desc: "单次运行，任务也可从标准输入传入" },
+  { name: "paths", usage: "openworkbuddy paths [路径名]", desc: "查看工作目录、配置和会话等本机路径" },
+  { name: "models", usage: "openworkbuddy models [test <模型名称>] [--json]", desc: "离线列模型；test 向指定渠道发一条 ping 检查连接" },
   { name: "sessions", usage: "openworkbuddy sessions [n]", desc: "列最近 n 个会话（桌面端开的也在里面）" },
   { name: "resume", usage: 'openworkbuddy resume [id] ["接着做…"]', desc: "续接会话；不给 id 就接最近动过的那个" },
   { name: "engines", usage: "openworkbuddy engines [use <id>]", desc: "看本机能拿什么当底层，或一键换过去" },
@@ -89,7 +94,8 @@ const SUBS = [
   { name: "completion", usage: "openworkbuddy completion <shell>", desc: "生成 Tab 补全脚本（bash / zsh / fish）" },
 ];
 
-const DEFAULTS = { mode: "craft", session: null, mcp: true, workspace: null, files: [], cont: false, json: false, quiet: false, raw: false, list: 0, help: false, version: false, askRemote: false, allow: [], inputs: [], off: false, score: false, perm: null, model: null, maxSteps: null, appendSystem: null };
+const DEFAULTS = { mode: "craft", session: null, mcp: true, workspace: null, files: [], cont: false, json: false, quiet: false, raw: false, list: 0, search: null, help: false, version: false, askRemote: false, allow: [], inputs: [], off: false, score: false, perm: null, model: null, maxSteps: null, appendSystem: null, readStdin: true };
+const PATH_NAMES = ["workspace", "home", "config", "sessions", "logs", "app"];
 
 /** 编辑距离。只用来猜「你是不是想说 X」，不求快 */
 function editDistance(a, b) {
@@ -174,6 +180,7 @@ function parse(argv, spec) {
   const list = Array.isArray(argv) ? argv.slice() : [];
   let i = 0;
   let literal = false;
+  let literalFirst = false;
 
   // 把一个已经认出来的选项和它的值落进 opts
   const take = (f, inlineValue, source) => {
@@ -234,7 +241,11 @@ function parse(argv, spec) {
 
   for (; i < list.length; i++) {
     const a = list[i];
-    if (literal) { words.push(a); continue; }
+    if (literal) {
+      if (!words.length) literalFirst = true;
+      words.push(a);
+      continue;
+    }
     // -- 之后全是任务文本。想让任务以横杠开头，这是正路
     if (a === "--") { literal = true; continue; }
     // `--workspace=/tmp/工作区` 这种写法值里带中文，会被「看着像句话」的判据误伤，
@@ -278,14 +289,18 @@ function parse(argv, spec) {
 
   // --list 只是列会话，它不跑任务。后面多出来的词从前是被默默扔掉的：
   // `openworkbuddy --list abc` 列 10 条然后什么也不说，abc 去哪了没人知道
-  if (!problems.length && opts.list && words.length && !subs.some((x) => x.name === words[0])) {
+  const subcommand = !literalFirst && subs.some((x) => x.name === words[0]) ? words[0] : "";
+  if (!problems.length && opts.search !== null && (!opts.search.trim() || !(subcommand === "sessions" || (!subcommand && opts.list)))) {
+    problems.push(problem("bad-search", "--search 需要关键词，并且只能用于列会话。", '例如 openworkbuddy sessions --search "周报"。'));
+  }
+  if (!problems.length && opts.list && words.length && !subcommand) {
     problems.push(problem("list-has-words", `--list 只列会话，不跑任务，「${words.join(" ")}」用不上。`,
       `想列几条就写 --list 5；想跑任务就把 --list 去掉。`));
   }
 
   // 子命令拼错了最亏：认不出来就当任务发给模型，进度照走、钱照花。
   // 只在「整条命令就这一个词」时才拦——`openworkbuddy "engine 是什么意思"` 不该被打扰
-  if (!problems.length && words.length === 1 && !looksLikeProse(words[0]) && !subs.some((s) => s.name === words[0])) {
+  if (!problems.length && !literalFirst && words.length === 1 && !looksLikeProse(words[0]) && !subcommand) {
     const near = nearestSub(words[0], subs);
     if (near) {
       problems.push(problem("unknown-sub", `没有 openworkbuddy ${words[0]} 这条命令。`,
@@ -293,7 +308,7 @@ function parse(argv, spec) {
     }
   }
 
-  return { opts, words, problems };
+  return { opts, words, problems, subcommand };
 }
 
 /** 帮助文本。选项那两段是从表里长出来的，改表就改了帮助，对不上是不可能的 */
@@ -360,6 +375,7 @@ function completionScript(shell, ctx) {
       lines.push(bits.join(" "));
     }
     lines.push(`complete -c openworkbuddy -n '__fish_seen_subcommand_from engines' -a 'use ${engines}'`);
+    lines.push(`complete -c openworkbuddy -n '__fish_seen_subcommand_from paths' -a '${PATH_NAMES.join(" ")}'`);
     if (dir) lines.push(`complete -c openworkbuddy -n '__fish_seen_subcommand_from resume' -a "(command ls ${sh(dir)} 2>/dev/null | string replace -r '\\.json$' '')"`);
     return lines.join("\n") + "\n";
   }
@@ -391,6 +407,7 @@ ${SUBS.map((x) => `    '${x.name}:${z(x.desc)}'`).join("\n")}
     _describe -t commands '子命令' subs && return
   fi
   case "$words[2]" in
+    paths) _values '路径名' ${PATH_NAMES.join(" ")}; return;;
     engines) _values '引擎' use ${engines}; return;;
     resume)  ${dir ? `_values '会话' \${(f)"$(command ls ${sh(dir)} 2>/dev/null | sed 's/\\.json$//')"}; return;;` : "return;;"}
   esac
@@ -414,6 +431,7 @@ _openworkbuddy_complete() {
     -f|--file) COMPREPLY=( $(compgen -f -- "$cur") ); return;;
     --session) COMPREPLY=( $(compgen -W "$(command ls ${dir ? sh(dir) : '""'} 2>/dev/null | sed 's/\\.json$//')" -- "$cur") ); return;;
     engines) COMPREPLY=( $(compgen -W "use ${engines}" -- "$cur") ); return;;
+    paths) if [[ "$cur" != -* ]]; then COMPREPLY=( $(compgen -W ${q(PATH_NAMES.join(" "))} -- "$cur") ); return; fi;;
     resume) COMPREPLY=( $(compgen -W "$(command ls ${dir ? sh(dir) : '""'} 2>/dev/null | sed 's/\\.json$//')" -- "$cur") ); return;;
   esac
   if [[ "$cur" == -* ]]; then COMPREPLY=( $(compgen -W ${q(all)} -- "$cur") ); return; fi
@@ -435,4 +453,4 @@ function problemText(problems) {
   return problems.map((p) => `${p.message}${p.hint ? "\n  " + p.hint : ""}`).join("\n") + "\n";
 }
 
-module.exports = { FLAGS, SUBS, DEFAULTS, parse, helpText, problemText, completionScript, nearestFlag, nearestSub, looksLikeProse, editDistance, startupWorkspace };
+module.exports = { FLAGS, SUBS, DEFAULTS, PATH_NAMES, parse, helpText, problemText, completionScript, nearestFlag, nearestSub, looksLikeProse, editDistance, startupWorkspace };

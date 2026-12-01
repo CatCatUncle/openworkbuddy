@@ -7913,7 +7913,7 @@ async function testSessionRenameMove() {
   sess("s_bob", { title: "同事的", user: "bob", project: "默认项目" });
 
   // 假模型：带工具的那一趟（干活）卡在闸门上，等测试那头改完名再放行；不带工具的（起标题）当场回
-  let gate = null, entered = null;
+  let gate = null, entered = null, titleCalls = 0;
   const reset = () => {
     let open; gate = new Promise((r) => (open = r)); gate.open = open;
     entered = new Promise((r) => (reset.hit = r));
@@ -7927,6 +7927,7 @@ async function testSessionRenameMove() {
       const send = (o) => { res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ ...o, usage: { prompt_tokens: 9, completion_tokens: 3 } })); };
       const main = Array.isArray(b.tools) && b.tools.length;
       if (main) { reset.hit(); await gate; }
+      else titleCalls++;
       send({ choices: [{ message: { role: "assistant", content: main ? "写好了" : "模型起的标题" }, finish_reason: "stop" }] });
     });
   });
@@ -8017,6 +8018,7 @@ async function testSessionRenameMove() {
     const run1 = call("e2e", port, "POST", "/api/chat", { sessionId: "s_run1", message: "帮我把这周的周报写了", mode: "craft", lang: "zh" });
     const hit = await Promise.race([entered, new Promise((r) => setTimeout(() => r("timeout"), 20000))]);
     assert(hit !== "timeout", "这一趟迟迟没走到模型那一步：" + boot.log.slice(-300));
+    assert.strictEqual(titleCalls, 0, "正文还在等待时不能用标题请求占用上游并发");
     const tRun = await call("e2e", port, "POST", "/api/session/s_run1/title", { title: "我自己起的" });
     assert(tRun.code === 200, "跑着的任务改名没成（HTTP " + tRun.code + "）：" + tRun.body.slice(0, 200));
     gate.open();
@@ -8029,6 +8031,7 @@ async function testSessionRenameMove() {
     const done2 = await call("e2e", port, "POST", "/api/chat", { sessionId: "s_run2", message: "帮我把下周的计划列一下", mode: "craft", lang: "zh" });
     assert(done2.code === 200 && /"type":"title"/.test(done2.body) && onDisk("s_run2").title === "模型起的标题",
       "反向对照没成立：没改过名的那条也没换成模型起的标题，上面那条「不盖」证明不了什么：" + JSON.stringify(onDisk("s_run2").title));
+    assert.strictEqual(titleCalls, 1, "只在未手动命名的任务完成后润色标题");
     console.log("  ✓ 侧栏改名、移到项目：只有本人能改 · 名字去空白不许空不许超 50 字 · 只挪进自己清单里的项目 · 不改最后动过的时间 · 不存在回 404 不造空壳 · 跑着改的名不被润色盖掉（含反向对照）");
     passed = true;
   } finally {
@@ -11248,6 +11251,17 @@ async function testThinkingSwitch() {
   const dsEl = thinking.planFor(M.dsV4Elsewhere, "off");
   assert(!dsEl.supported && Object.keys(dsEl.params).length === 0, "挂在别家平台的 DeepSeek V4 不该照官方参数乱发：" + JSON.stringify(dsEl.params));
   assert(/extra_body/.test(dsEl.note), "别家平台的 DeepSeek V4 没告诉用户可以自己在 extra_body 里填：" + dsEl.note);
+  const relay = { ...M.dsV4Elsewhere, thinking_protocol: "deepseek" };
+  assert.deepStrictEqual(thinking.planFor(relay, "off").params, { thinking: { type: "disabled" } });
+  assert.deepStrictEqual(thinking.planFor({ ...relay, provider: "openai-responses" }, "off").params, { reasoning: { effort: "none" } });
+  assert(thinking.describe({ ...relay, extra_body: { thinking: { type: "enabled" } } }, "off").locked, "手填思考参数覆盖滑条时，界面应提示");
+  const relayBase = { base_url: "https://llm.example.internal/v1", model: "自定义别名" };
+  assert.deepStrictEqual(thinking.planFor({ ...relayBase, thinking_protocol: "qwen" }, "off").params, { enable_thinking: false });
+  assert.deepStrictEqual(thinking.planFor({ ...relayBase, thinking_protocol: "zhipu" }, "low").params, { thinking: { type: "enabled" } });
+  assert.deepStrictEqual(thinking.planFor({ ...relayBase, thinking_protocol: "openai" }, "medium").params, { reasoning_effort: "medium" });
+  assert.deepStrictEqual(thinking.planFor({ ...relayBase, thinking_protocol: "openrouter" }, "high").params, { reasoning: { effort: "high" } });
+  assert(!thinking.planFor({ ...relayBase, thinking_protocol: "qwen", provider: "openai-responses" }, "off").supported,
+    "Responses 不会发送 Qwen Chat Completions 的思考参数");
   // ③ 开：强度得真的传下去，而不是三档发同一个东西
   const budgets = ["low", "medium", "high"].map((lv) => thinking.planFor(M.claude, lv).params.thinking.budget_tokens);
   assert(new Set(budgets).size === 3 && budgets[0] < budgets[1] && budgets[1] < budgets[2], "Claude 三档思考预算没有递增：" + budgets.join("/"));
@@ -11319,13 +11333,17 @@ async function testThinkingSwitch() {
     await call({ thinking: "high" });
     // extra_body 是老资格的逃生口：这张表哪家猜错了，用户不用等我改代码，自己就能纠正
     await call({ thinking: "off", extra_body: { enable_thinking: true } });
+    await call({ model: "deepseek-v4-pro", thinking: "off" });
+    await call({ model: "deepseek-v4-pro", thinking: "off", thinking_protocol: "deepseek" });
   } finally { srv.close(); }
-  assert(seen.length === 5, "假接口没收满 5 次请求");
+  assert(seen.length === 7, "假接口没收满 7 次请求");
   assert(!("enable_thinking" in seen[0]) && !("enable_thinking" in seen[1]), "默认档往请求体里塞了思考参数 —— 存量用户的行为被改了");
   assert(seen[2].enable_thinking === false, "选了「关闭」，请求体里却没有关思考的参数（界面骗人）");
   assert(seen[3].enable_thinking === true && seen[3].thinking_budget > 0, "选了「高」，请求体里没有开思考的参数");
   assert(seen[4].enable_thinking === true, "用户手填的 extra_body 被下拉框覆盖了（逃生口没了）");
-  for (const b of seen) assert(b.model === "qwen3-max" && Array.isArray(b.messages), "核心字段被思考参数挤掉了");
+  assert(!("thinking" in seen[5]), "未声明兼容的第三方网关不能收到自动推断的开关");
+  assert.deepStrictEqual(seen[6].thinking, { type: "disabled" }, "明确支持 DeepSeek 思考协议的网关必须收到关闭参数");
+  for (const b of seen) assert(b.model && Array.isArray(b.messages), "核心字段被思考参数挤掉了");
 
   // ⑨ 接线：本机引擎那条路要真把档位传进去，而且要排在 opts 前面 ——
   //    排在后面的话，engine_options 里没写 thinking 的用户（绝大多数）会被 undefined 覆盖成不生效
@@ -12107,6 +12125,7 @@ async function testThinkingSettingsApi() {
     const s0 = await req("GET", "/api/settings");
     assert(s0.json && s0.json.agent, "设置读不出来");
     assert(s0.json.agent.thinking === "low", "新配置默认思考档位应为 low，存量显式设置仍应保留：" + s0.json.agent.thinking);
+    assert.deepStrictEqual(Object.keys(s0.json.thinking_protocols).sort(), ["deepseek", "openai", "openrouter", "qwen", "zhipu"]);
 
     const w = await req("POST", "/api/settings", { agent: { thinking: "off" } });
     assert(w.code === 200, "存不进去（HTTP " + w.code + " " + w.body.slice(0, 200) + "）");
@@ -12126,6 +12145,20 @@ async function testThinkingSettingsApi() {
     assert(t.json.current === "off", "/api/thinking 报的当前档位不对：" + t.json.current);
     for (const l of t.json.levels) assert(l.label && typeof l.supported === "boolean" && "note" in l, "档位说明不全，界面没东西可显示：" + JSON.stringify(l));
     assert(t.json.levels.every((l) => l.level !== "auto" || l.supported), "auto 档被标成不支持了");
+
+    const relayName = "thinking-relay-test";
+    const addRelay = await req("POST", "/api/settings", { models: [...s1.json.models, {
+      name: relayName, model: "deepseek-v4-pro", provider: "openai", base_url: "http://127.0.0.1:9/v1",
+      api_key: "fixture", thinking_protocol: "deepseek",
+    }] });
+    assert.equal(addRelay.code, 200, addRelay.body);
+    const sid = "s_thinking_endpoint_fixture";
+    const switched = await req("POST", "/api/session/" + sid + "/model", { model: relayName });
+    assert.equal(switched.code, 200, switched.body);
+    const actual = await req("GET", "/api/thinking?sessionId=" + sid);
+    assert(actual.json?.target === relayName && actual.json.current === "off" &&
+      actual.json.levels.find((l) => l.level === "off")?.supported && !actual.body.includes("fixture"),
+    "滑条必须读取会话选中的渠道及实际档位，且不返回凭据");
 
     // 上下文上限：没设 = 0 = 按模型窗口算。以前设置页空着也回填 12 万、一保存就落盘，200k 窗口的模型被悄悄卡住
     const disk = () => JSON.parse(fs.readFileSync(path.join(home, "config.json"), "utf8")).agent || {};
@@ -14859,7 +14892,9 @@ function testI18n() {
   // 3.3 起 system 拆成稳定段 + 易变段：langBlock 跟着模式留在稳定段末尾，projBlock 挪进易变段。
   // 钉代码行（const stableSystem = …），不钉 agent.js 里那句讲历史的注释
   assert(/function langBlock\(lang\)/.test(ag) && /\n\s*const stableSystem = [^\n]*\+ langBlock\(lang\) \+ \(coding \? codeProfile\.modeBlock\(mode\) : modePrompt\(mode\)\);/.test(ag)
-    && /\n\s*const system = stableSystem \+ \(await volatileSystemBlock\(\{[^}]*projBlock/.test(ag), "agent 系统提示词没拼 langBlock");
+    && /\n\s*const system = stableSystem \+/.test(ag)
+    && /\n\s*const sys = system \+/.test(ag)
+    && /await L\.chat\(\{\s*system: sys,\s*systemStableLen,/.test(ag), "agent 系统提示词没拼 langBlock");
   assert(/if \(extra\.lang\) parts\.push\(langBlock\(extra\.lang\)\)/.test(ag) && /\{ projectContext, history, lang(, [^}\n]*)? \}/.test(ag), "本机引擎（claude/codex）的系统提示词没接 lang");
   // 三处子任务：专家、专家团、explore（只读探索）。少一处，英文界面下那个子任务就回中文了
   assert((ag.match(/askUser, lang[,}]/g) || []).length === 2 && (ag.match(/^        lang,\n/gm) || []).length === 3, "专家 / 专家团 / explore 子任务没继承 lang");
@@ -15487,7 +15522,11 @@ async function testEngineContextParity() {
   const probe = {
     id: "e2e-ctx", label: "上下文探针", bin: null, note: "", install: "", launchHeader: "", supportsResume: false,
     async detect() { return { id: "e2e-ctx", installed: true, path: "", version: "0" }; },
-    async run(o) { seen = o; return { finalText: "好", usage: {}, stopped: null, sessionId: null }; },
+    async run(o) {
+      const indexFile = /^本地技能索引：(.+)$/m.exec(o.systemPrompt)?.[1];
+      seen = { ...o, skillIndex: indexFile ? fs.readFileSync(indexFile, "utf8") : "" };
+      return { finalText: "好", usage: {}, stopped: null, sessionId: null };
+    },
   };
   engines.BACKENDS.push(probe);
   const origMem = memory.promptBlock, origEv = evolve.promptBlock;
@@ -15524,12 +15563,13 @@ async function testEngineContextParity() {
     at("你在为 OpenWorkBuddy 干活"); at("全程用中文回复");
     // 技能索引：装了技能就得点名 + 说清怎么读正文；工作区根目录要告诉它可以读
     let n = 0; try { n = loadSkills().length; } catch {}
-    // 一个不落、每条都带正文的完整路径：library_read 翻的是资料库，翻不到技能
     if (n > 0) {
       const lines = sp.slice(at("## 你会的技能")).split("\n").filter((l) => /^- .+ → /.test(l));
-      const paths = lines.map((l) => l.split(" → ").pop());
-      assert(lines.length === n && paths.every((p) => path.isAbsolute(p) && fs.existsSync(p)),
-        `技能索引得一个不落、每条都给正文的完整路径：列了 ${lines.length}/${n}，不存在的 ${paths.filter((p) => !fs.existsSync(p)).slice(0, 2)}`);
+      assert(lines.length <= 12, `技能候选没有上限：${lines.length}`);
+      const catalog = seen.skillIndex ? seen.skillIndex.trim().split("\n") : lines;
+      const paths = catalog.map((l) => l.split(" → ").pop());
+      assert(paths.length === n && paths.every((p) => path.isAbsolute(p) && fs.existsSync(p)),
+        `可用技能索引缺失或路径无效：${paths.length}/${n}`);
     }
     else assert(!sp.includes("## 你会的技能"), "没装技能却出现了技能标题");
     // 带 baseDir 时 cwd 是子目录，根目录只会出现在"可读范围"那句里——工作目录那句不算数

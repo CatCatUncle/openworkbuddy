@@ -341,6 +341,18 @@ const GAP = 4;
  * 不存在的名字时真正在跑的是第一条。这里照抄这条规则，不然表上没有任何一行带箭头，
  * 而用户明明正在用其中一条。
  */
+function configuredModels(config) {
+  const channels = Array.isArray(config.providers) ? config.providers : [];
+  const models = Array.isArray(config.models) ? config.models : [];
+  if (!models.length && ["anthropic", "openai"].includes(config.provider) && config[config.provider]?.model) {
+    return [{ name: config.provider, model: config[config.provider].model, channelName: config.provider }];
+  }
+  return models.filter((m) => m && typeof m.name === "string" && m.name).map((m) => ({
+    name: m.name, model: m.model,
+    channelName: channels.find((p) => p && p.id === m.channel)?.name || m.channel || m.provider || "",
+  }));
+}
+
 function modelRows({ engines = [], models = [], engine = "builtin", activeModel = "" } = {}) {
   const rows = [];
   for (const e of engines || []) {
@@ -394,20 +406,36 @@ function modelListText(rows) {
  * 按用户敲的那半截认出是哪一行。序号、全名、名字的一部分都认；
  * 认出两条以上就说清楚是哪几条，不替他挑——挑错了他要么在花不该花的钱，要么在等一个没装的东西。
  */
-function pickModelRow(rows, arg) {
+function pickModelRow(rows, arg, { exact = false } = {}) {
   const w = String(arg == null ? "" : arg).trim();
   if (!w) return { kind: "list" };
-  if (/^\d+$/.test(w)) {
+  if (!exact && /^\d+$/.test(w)) {
     const r = rows.find((x) => x.n === Number(w));
     return r ? { kind: "ok", row: r } : { kind: "none", arg: w, why: "序号只到 " + rows.length };
   }
   const lw = w.toLowerCase();
-  const eq = rows.filter((r) => r.key.toLowerCase() === lw || r.label.toLowerCase() === lw);
-  if (eq.length === 1) return { kind: "ok", row: eq[0] };
-  const hit = rows.filter((r) => `${r.key} ${r.label} ${r.sub}`.toLowerCase().includes(lw));
+  let hit = rows.filter((r) => r.key === w || r.label === w);
+  if (!hit.length && !exact) hit = rows.filter((r) => r.key.toLowerCase() === lw || r.label.toLowerCase() === lw);
+  if (!hit.length) hit = rows.filter((r) => r.kind === "model" && (exact ? r.sub === w : r.sub.toLowerCase() === lw));
+  if (!hit.length && !exact) hit = rows.filter((r) => `${r.key} ${r.label} ${r.sub} ${r.tail}`.toLowerCase().includes(lw));
   if (hit.length === 1) return { kind: "ok", row: hit[0] };
   if (hit.length > 1) return { kind: "many", arg: w, rows: hit };
   return { kind: "none", arg: w, why: "没有这一条" };
+}
+
+function selectConfiguredModel(config, arg) {
+  const want = String(arg).trim();
+  const rows = modelRows({ models: configuredModels(config) });
+  const pick = pickModelRow(rows, want, { exact: true });
+  if (pick.kind === "many") {
+    const names = pick.rows.map((row) => `${row.label}（${row.tail || row.sub}）`);
+    return { error: `「${want}」匹配多个模型：${names.join("、")}。请用不同的模型名称指定渠道。` };
+  }
+  if (pick.kind !== "ok") return { error: `配置里没有叫「${want}」的模型。用 openworkbuddy models 查看。` };
+  if (rows.filter((row) => row.key === pick.row.key).length > 1) {
+    return { error: `模型名称「${pick.row.key}」重复，请先在设置 → 模型中改成不同名称。` };
+  }
+  return { row: pick.row };
 }
 
 // ── `/resume`：接着之前那段往下聊 ─────────────────────────────────────────
@@ -1059,7 +1087,7 @@ function spinGlyph(frame) {
 module.exports = {
   COMMANDS, PASTE_GAP_MS, HISTORY_MAX, SHELL_NOTE_MAX, SHELL_NOTES_KEEP, shellNote, withShellNotes,
   parse, mergePaste, makeInbox, resolveCd, complete, menu, helpText, unknownText, badArgText,
-  modelRows, modelListText, pickModelRow,
+  configuredModels, modelRows, modelListText, pickModelRow, selectConfiguredModel,
   RESUME_MAX, ago, sessionRows, sessionListText, pickSessionRow,
   PICKER_ROWS, pickerRowsOf, filterPickerRows, pickerWindow, pickerView, sessionPickerRows, modelPickerRows,
   sliderView, modePickerRows, checkpointPickerRows,

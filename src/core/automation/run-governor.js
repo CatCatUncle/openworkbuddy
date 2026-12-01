@@ -181,7 +181,7 @@ function configure(c, opts) {
   if (opts && opts.multiUser) multiUser.fn = opts.multiUser;
 }
 
-const say = (emit, text) => { if (emit) try { emit({ type: "status", notice: true, text, depth: 0 }); } catch {} };
+const say = (emit, text, waiting = undefined) => { if (emit) try { emit({ type: "status", notice: true, text, depth: 0, waiting }); } catch {} };
 
 /**
  * 顶层任务过这一道。args 就是 runTask 的参数，run 就是 runTask 本身。
@@ -199,10 +199,10 @@ async function admit(args, run) {
       waited = true;
       say(args.emit, low
         ? `这台电脑内存有点紧，先等一下再开始（排在第 ${position} 位，正在跑 ${running} 个）。任务时间从开始执行算起`
-        : `同时在跑的任务满了，排在第 ${position} 位（正在跑 ${running} 个）。轮到了自动开始，任务时间从那时算起`);
+        : `同时在跑的任务满了，排在第 ${position} 位（正在跑 ${running} 个）。轮到了自动开始，任务时间从那时算起`, true);
     },
   });
-  if (waited && !(args.stopSignal && args.stopSignal.aborted)) say(args.emit, "轮到了，开始执行");
+  if (waited && !(args.stopSignal && args.stopSignal.aborted)) say(args.emit, "轮到了，开始执行", false);
   try { return await run(args); }
   finally { slot.release(); }
 }
@@ -216,10 +216,15 @@ async function admit(args, run) {
  * @returns {Promise<T>}
  */
 async function heavy(kind, a, fn) {
+  let waited = false;
   const slot = await pools[kind].acquire({
     signal: a.signal,
-    onWait: ({ position }) => say(a.emit, `${a.label || "这一步"}比较吃内存，等前面的做完（第 ${position} 位）`),
+    onWait: ({ position }) => {
+      waited = true;
+      say(a.emit, `${a.label || "这一步"}比较吃内存，等前面的做完（第 ${position} 位）`, kind === "engine" ? true : undefined);
+    },
   });
+  if (waited && kind === "engine" && !a.signal?.aborted) say(a.emit, "轮到了，启动本机引擎", false);
   try { return await fn(); }
   finally { slot.release(); }
 }

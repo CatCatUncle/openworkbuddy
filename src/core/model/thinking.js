@@ -32,6 +32,13 @@
 /** 用户能选的档位。auto 排第一 = 默认 */
 const LEVELS = ["auto", "off", "low", "medium", "high"];
 const LEVEL_LABEL = { auto: "跟随模型默认", off: "关闭思考", low: "低", medium: "中", high: "高" };
+const PROTOCOLS = {
+  openai: "OpenAI 兼容",
+  openrouter: "OpenRouter 兼容",
+  qwen: "通义 Qwen 兼容",
+  zhipu: "智谱 GLM 兼容",
+  deepseek: "DeepSeek 兼容",
+};
 
 /** Anthropic 的思考预算（token）。max_tokens 是 32000，预算必须小于它 */
 const CLAUDE_BUDGET = { low: 4000, medium: 10000, high: 24000 };
@@ -62,7 +69,7 @@ const CLAUDE_THINKS = /claude-(?:3[-.]7|4|opus-[45]|sonnet-[45]|haiku-4)|-thinki
 /**
  * 一条模型配置 + 一个档位 → 这次请求要额外带的参数。
  *
- * @param {object} entry  config.models 里的那一条（provider / base_url / model / extra_body）
+ * @param {any} entry  config.models 里的那一条（provider / base_url / model / extra_body）
  * @param {string} level  auto | off | low | medium | high
  * @returns {{level:string, vendor:string, supported:boolean, params:object, note:string}}
  *   supported=false 表示这个开关对它不生效，note 里写清为什么 —— 界面要如实显示，不许装作生效了
@@ -72,10 +79,45 @@ function planFor(entry, level) {
   const e = entry || {};
   const model = String(e.model || "");
   const url = String(e.base_url || "");
+  const host = hostOf(url);
   const anthropic = e.provider === "anthropic";
   const none = (vendor, note) => ({ level: lv, vendor, supported: false, params: {}, note: note || "" });
+  const selected = typeof e.thinking_protocol === "string" && Object.hasOwn(PROTOCOLS, e.thinking_protocol) ? e.thinking_protocol : "";
+  const responses = e.provider === "openai-responses";
+  const choose = (vendor, detected) => selected ? selected === vendor : detected;
+  const relayNote = (note) => selected ? note + " 是否执行由网关决定。" : note;
 
   if (lv === "auto") return { level: lv, vendor: "", supported: true, params: {}, note: "不发任何思考参数，模型怎么默认就怎么来。" };
+
+  if (selected && (["gemini", "ollama"].includes(e.provider) || (anthropic && selected !== "deepseek"))) {
+    return none(selected, "手动选择的网关参数格式与当前接口不匹配。请改为自动识别，或核对服务商的接口配置。");
+  }
+
+  if (e.provider === "gemini") {
+    if (!isOn(lv) && !/flash/i.test(model)) return none("gemini", "这个 Gemini 型号没有已确认的关闭档。");
+    const thinkingBudget = isOn(lv) ? QWEN_BUDGET[lv] : 0;
+    return { level: lv, vendor: "gemini", supported: true, params: { thinkingConfig: { thinkingBudget } }, note: `请求思考预算 ${thinkingBudget} token。` };
+  }
+  if (e.provider === "ollama") {
+    if (!isOn(lv) && !/qwen3|deepseek-r1|gpt-oss|magistral|qwq/i.test(model)) return none("ollama", "这个 Ollama 型号没有已确认的关闭档。");
+    return { level: lv, vendor: "ollama", supported: true, params: { think: isOn(lv) }, note: isOn(lv) ? "请求开启思考，低、中、高都用模型自己的强度。" : "请求关闭思考。" };
+  }
+
+  const deepseekV4 = /(?:^|\/)deepseek-(?:flash|v4)/i.test(model);
+  const alwaysReasons = /deepseek.*(?:reasoner|-r1\b)|\bdeepseek\/r1\b/i.test(model);
+  if ((!selected || selected === "deepseek") && alwaysReasons) {
+    return none("deepseek", "这个 DeepSeek Reasoner / R1 型号没有可用的关闭档。可换支持思考开关的型号，或在服务商仍提供时改用 deepseek-chat。");
+  }
+  if (choose("deepseek", deepseekV4 && /(^|\.)deepseek\.com$/i.test(host))) {
+    const enabled = isOn(lv);
+    const effort = enabled ? DEEPSEEK_EFFORT[lv] : "none";
+    const toggle = { type: enabled ? "enabled" : "disabled" };
+    const params = e.provider === "openai-responses" ? { reasoning: { effort } } :
+      e.provider === "anthropic" ? { thinking: toggle, ...(enabled ? { output_config: { effort } } : {}) } :
+      { thinking: toggle, ...(enabled ? { reasoning_effort: effort } : {}) };
+    const note = enabled ? `请求 DeepSeek 思考强度 ${effort}。` : "请求关闭 DeepSeek 思考。";
+    return { level: lv, vendor: "deepseek", supported: true, params, note: relayNote(note) };
+  }
 
   // ── Anthropic 原生接口：不发 thinking 字段 = 关闭，这是接口本身的语义，最省事也最安全
   if (anthropic) {
@@ -90,32 +132,36 @@ function planFor(entry, level) {
 
   // ── 以下都是 OpenAI 兼容接口。先按网关认，再按模型名认 ——
   //    很多人挂的是自建聚合网关（base_url 看不出厂商），这时候模型名才是真话。
-  if (/openrouter\.ai/i.test(url)) {
-    if (!isOn(lv)) return { level: lv, vendor: "openrouter", supported: true, params: { reasoning: { enabled: false } }, note: "reasoning.enabled=false" };
-    return { level: lv, vendor: "openrouter", supported: true, params: { reasoning: { effort: lv } }, note: `reasoning.effort=${lv}` };
+  if (choose("openrouter", /(^|\.)openrouter\.ai$/i.test(host))) {
+    if (responses) return none("openrouter", "该渠道的 Responses 思考控制尚未确认，可使用 Chat Completions 协议检查可用档位。");
+    if (!isOn(lv)) return { level: lv, vendor: "openrouter", supported: true, params: { reasoning: { enabled: false } }, note: relayNote("请求关闭推理。") };
+    return { level: lv, vendor: "openrouter", supported: true, params: { reasoning: { effort: lv } }, note: relayNote(`请求推理强度 ${lv}。`) };
   }
 
-  if (/\bgpt-5|^o[134]\b|^o[134]-/i.test(model)) {
+  if (choose("openai", /\bgpt-5|^o[134]\b|^o[134]-/i.test(model))) {
     // OpenAI 的推理模型没有"完全不想"这一档，最低是 minimal。这里如实说，不写"已关闭"
     const eff = isOn(lv) ? lv : "minimal";
     return {
       level: lv, vendor: "openai", supported: true, params: { reasoning_effort: eff },
-      note: isOn(lv) ? `reasoning_effort=${eff}` : "reasoning_effort=minimal（OpenAI 的推理模型关不到零，minimal 是最低档）",
+      note: relayNote(isOn(lv) ? `请求推理强度 ${eff}。` : "关档会请求 minimal，表示尽量降低推理强度。"),
     };
   }
 
-  if (/qwen|qwq/i.test(model)) {
-    if (!isOn(lv)) return { level: lv, vendor: "qwen", supported: true, params: { enable_thinking: false }, note: "enable_thinking=false" };
+  if (choose("qwen", /qwen|qwq/i.test(model))) {
+    if (responses) return none("qwen", "通义 Qwen 的这套参数用于 Chat Completions。请检查当前接口格式。");
+    if (!isOn(lv)) return { level: lv, vendor: "qwen", supported: true, params: { enable_thinking: false }, note: relayNote("请求关闭思考。") };
     return {
       level: lv, vendor: "qwen", supported: true,
       params: { enable_thinking: true, thinking_budget: QWEN_BUDGET[lv] },
-      note: `enable_thinking=true, thinking_budget=${QWEN_BUDGET[lv]}`,
+      note: relayNote(`请求思考预算 ${QWEN_BUDGET[lv]} token。`),
     };
   }
 
-  if (/glm|chatglm/i.test(model)) {
+  if (choose("zhipu", /glm|chatglm/i.test(model))) {
+    if (responses) return none("zhipu", "智谱 GLM 的这套参数用于 Chat Completions。请检查当前接口格式。");
     const type = isOn(lv) ? "enabled" : "disabled";
-    return { level: lv, vendor: "zhipu", supported: true, params: { thinking: { type } }, note: `thinking.type=${type}` };
+    return { level: lv, vendor: "zhipu", supported: true, params: { thinking: { type } },
+      note: relayNote(isOn(lv) ? "请求开启思考，低、中、高使用同一个开关。" : "请求关闭思考。") };
   }
 
   if (/deepseek/i.test(model)) {
@@ -124,20 +170,24 @@ function planFor(entry, level) {
     // V4 这一代（deepseek-flash / deepseek-v4-pro）一个型号两种模式，默认就开着思考（强度 high）。
     // 参数照 2026-10-09 的官方文档（api-docs.deepseek.com 的 thinking_mode）：thinking.type 管开关，
     // reasoning_effort 只分 low / high / max。只认官方地址：同一型号挂在别家平台，开关参数不一定一样
-    if (/^deepseek-(flash|v4)/i.test(model)) {
-      if (!/(^|\.)deepseek\.com$/i.test(hostOf(url))) return none("deepseek", `${model} 挂在别家平台上，那边的思考参数没核实过，没敢乱发。要用的话，在这条模型的 extra_body 里手填。`);
-      if (!isOn(lv)) return { level: lv, vendor: "deepseek", supported: true, params: { thinking: { type: "disabled" } }, note: "thinking.type=disabled" };
-      const eff = DEEPSEEK_EFFORT[lv];
-      return {
-        level: lv, vendor: "deepseek", supported: true,
-        params: { thinking: { type: "enabled" }, reasoning_effort: eff },
-        note: `thinking.type=enabled, reasoning_effort=${eff}（DeepSeek 只分 low/high/max 三档，「中」就是它默认的 high）`,
-      };
-    }
-    return none("deepseek", `${model} 本来就不是思考模型，没有可关的东西。`);
+    if (deepseekV4 || !/(^|\.)deepseek\.com$/i.test(host)) return none("deepseek", "第三方 DeepSeek 网关未声明支持。若服务商确认兼容，请在设置 → 模型 → 编辑中选择 DeepSeek 思考协议；也可在 extra_body 手填。");
+    return none("deepseek", "此 DeepSeek 型号没有已确认的思考开关。");
   }
 
-  return none("", "认不出这个接口/模型的思考参数，没敢乱发（发错一个参数会直接 400，任务当场挂）。要用的话，在这条模型的 extra_body 里手填。");
+  return none("", "当前接口或模型的思考参数未识别。如果服务商支持，可在设置 → 模型 → 编辑选择网关参数格式，也可在 extra_body 手填。");
+}
+
+/** @param {any} entry @param {string} fallback */
+function describe(entry, fallback) {
+  const current = norm(entry.thinking || fallback);
+  const manual = !["anthropic", "gemini"].includes(entry.provider) && ["thinking", "reasoning", "reasoning_effort", "enable_thinking", "thinking_budget", "think"]
+    .some((key) => Object.hasOwn(entry.extra_body || {}, key));
+  const locked = manual ? "模型的 extra_body 已设置思考参数，会覆盖滑条。请先修改该模型的手填参数。" :
+    entry.thinking ? "模型条目固定了思考档位，会优先于这里的偏好。请先修改模型条目的思考档位。" : "";
+  return { current, locked, levels: LEVELS.map(level => {
+    const { supported, note } = planFor(entry, level);
+    return { level, label: LEVEL_LABEL[level], supported, note };
+  }) };
 }
 
 /**
@@ -175,4 +225,4 @@ function planForEngine(engineId, level, caps = {}) {
   return { args: [], env: {}, supported: false, note: "" };
 }
 
-module.exports = { LEVELS, LEVEL_LABEL, norm, planFor, planForEngine, CLAUDE_BUDGET, QWEN_BUDGET };
+module.exports = { LEVELS, LEVEL_LABEL, PROTOCOLS, norm, planFor, describe, planForEngine, CLAUDE_BUDGET, QWEN_BUDGET };

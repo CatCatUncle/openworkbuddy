@@ -690,7 +690,7 @@ const has = (p) => fs.existsSync(p);
       "  └ 发出那一刻收走这排 chip 各自的来处");
     ok(/let text = composeOutgoing\(\);\s*if \(!text\) return;\s*const adopt = outgoingAdopt;/.test(app02), "  └ send 当场取走，不隔 await（下一次 composeOutgoing 会清掉）");
     ok(/function adoptBody\(sid, list\) \{\s*const a = \(list \|\| \[\]\)\.filter\(x => x\.sid !== sid\);/.test(app02)
-      && (app02.match(/\.\.\.adoptBody\(sid, adopt\)/g) || []).length === 2 && /runTurn\(sid, m\.text, m\.mode, false, undefined, false, m\.adopt\)/.test(app02),
+      && (app02.match(/\.\.\.adoptBody\(sid, adopt\)/g) || []).length === 2 && /runTurn\(sid, queuedMessage\(m\), m\.mode, false, undefined, false, m\.adopt\)/.test(app02),
       "  └ 新一轮、插话、排队几条路都带上；本来就是这条对话传的不报");
     ok(/<input type="radio" name="ws-layout" value="\$\{k\}"/.test(app05) && /\.\.\.\(picked \? \{ workspace_layout: picked \} : \{\}\)/.test(app05)
       && /const picked = layTouched && !layBox\.dataset\.locked \?/.test(app05) && app05.includes('fetch("/api/workspace/layout?dir=" + encodeURIComponent(dir))'),

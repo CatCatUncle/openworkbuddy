@@ -42,6 +42,13 @@ const clean = (argv) => A.parse(argv).problems.length === 0;
   eq(A.startupWorkspace("/tmp/project-c", "/tmp/project-a"), path.resolve("/tmp/project-c"), "-C 绝对路径优先于启动目录");
 }
 
+{
+  const task = A.parse(["run", "--no-stdin", "--", "--help"]);
+  ok(task.subcommand === "run" && !task.opts.help && !task.opts.readStdin && task.words[1] === "--help",
+    "run 后面的 -- 保留任务文字，且可明确跳过 stdin", task);
+  eq(A.parse(["--", "run"]).subcommand, "", "-- 后同名的文字仍是任务");
+}
+
 // ── ① 拼错的选项：拦下来，并且猜出他想说什么 ──────────────────────────────
 console.log("\n① 拼错的选项不许被当成任务文本");
 {

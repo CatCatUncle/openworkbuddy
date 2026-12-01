@@ -109,6 +109,15 @@ const out = (...answers) => ({ ok: true, answers });
     ok(/【可用技能】\n- wechat-article：微信公众号推文写作与排版/.test(st), "现场里有技能清单和简介");
     const many = Array.from({ length: 40 }, (_, i) => ({ name: "s" + i, description: "d" + i }));
     ok(Object.keys(pickQuestions(many)[PICK_KEY].criteria).length <= sg.SKILL_MAX + 1, "技能太多时只摆前几十个，单选题不能变成大海捞针");
+    const catalog = Array.from({ length: 200 }, (_, i) => ({
+      name: "fixture-" + i, description: i === 199 ? "报关运输、货运单整理" : "室内装修、灯具清单",
+      content: "技能正文夹具 " + i,
+    }));
+    const prompt = sg.catalogBlock(catalog, "帮我整理货运单");
+    ok(prompt.includes("fixture-199") && !prompt.includes("fixture-0") && !prompt.includes("技能正文夹具"),
+      "本地匹配能找到靠后的技能，首轮只发送必要的简介");
+    ok(sg.catalog(catalog, "装修").length === 8 && sg.catalog(catalog, "你好").length === 0, "大量命中时最多 8 个，闲聊不附技能");
+    ok(sg.searchCatalog(catalog, "fixture-199").includes("fixture-199"), "可以按名称搜索完整技能库");
   }
 
   // ─────────────────────────────────────────────────────────────
@@ -244,6 +253,11 @@ const out = (...answers) => ({ ok: true, answers });
       const hist1 = llm.seen[1].history;
       ok(!hist1.some((e) => e.role === "tool" && (e.results || []).some((r) => new RegExp(WECHAT_RULE).test(String(r.content || "")))), "  └ 历史里没有第二份全文（以前全文进历史，压一次就没了）");
 
+      const SEARCH = { text: "", toolCalls: [{ id: "tc_find", name: "use_skill", input: { query: "视觉方向" } }], stopReason: "tool_use", usage: { prompt: 10, completion: 5 } };
+      const lookup = await runOnce(baseCfg({ skill_gate: false }), scripted([SEARCH, END]), [{ role: "user", content: "找一下合适的技能" }]);
+      ok(lookup.toolResults.some((text) => /web-styles/.test(text) && !/八种风格：极简/.test(text)),
+        "内置工具能搜索完整目录，搜索结果不加载正文（只有 name 会加载）");
+
       // G 下一趟开跑先捡回来：历史里有 use_skill 那条调用 → 第一步的 system 里就有全文
       llm = scripted([END]);
       await runOnce(baseCfg({ skill_gate: false }), llm, [
@@ -255,6 +269,14 @@ const out = (...answers) => ({ ok: true, answers });
       ]);
       eq(asked.length, 0, "已经加载过的不再问");
       ok(sysHas(llm, 0, new RegExp(WECHAT_RULE)), "★第二句话来了，上一句加载的技能还在★ 从历史里的 use_skill 捡回来的");
+
+      llm = scripted([END]);
+      await runOnce(baseCfg({ skill_gate: false }), llm, [
+        ...hist1,
+        { role: "user", content: "现在用 /html-page 做网页" },
+      ]);
+      ok(sysHas(llm, 0, /### 技能：html-page/) && !sysHas(llm, 0, new RegExp(WECHAT_RULE)),
+        "下一轮点名切换技能时优先使用新技能，不继续加载旧正文");
 
       // H 压缩摘要里那行【已加载技能】也捡得回来
       llm = scripted([END]);

@@ -1917,7 +1917,7 @@ function chatOverview(s, po, kindLabel) {
             <input class="ca-custom" placeholder="模型名（上面选「自己填…」时用这个）" style="display:none">
             <input class="ca-name" placeholder="别名（可空，默认用模型名；对话里按这个名字认）">
           </div>
-          ${capsRow()}
+          ${capsRow(s.thinking_protocols)}
           <div class="d ca-tip" style="font-size:12px;margin-bottom:6px"></div>
           <button class="btn-brand ca-save">保存</button>
           <button class="btn-plain ca-cancel">取消</button>
@@ -1935,14 +1935,19 @@ function chatOverview(s, po, kindLabel) {
  * 目录里的模型我们知道它会什么，手填的不知道——所以让填的人自己说一句。
  * 不勾也不猜：caps 没有这个字段就是「不知道」，界面一个字都不提示（老配置全是这种）。
  */
-function capsRow(caps) {
-  const has = (k) => !Array.isArray(caps) || caps.includes(k); // 新建时两项默认都勾上：绝大多数对话模型都会
+function capsRow(protocols = {}) {
   return `<div class="ca-caps">
       <span>它会什么</span>
-      <label><input type="checkbox" class="ca-cap-tools" ${has("tools") ? "checked" : ""}>能调工具</label>
-      <label><input type="checkbox" class="ca-cap-vision" ${has("vision") ? "checked" : ""}>能看图</label>
+      <label><input type="checkbox" class="ca-cap-tools" checked>能调工具</label>
+      <label><input type="checkbox" class="ca-cap-vision" checked>能看图</label>
       <em>照着服务商文档勾。勾错了只影响这儿的提醒，不改真实请求</em>
-    </div>`;
+    </div>
+    <label class="d">网关推理参数
+      <select class="ca-thinking-protocol">
+        <option value="">自动识别</option>
+        ${Object.entries(protocols).map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`).join("")}
+      </select>
+    </label>`;
 }
 
 /**
@@ -2132,7 +2137,7 @@ function chanCard(p, s, po, kindLabel, dupeTag) {
             <input class="ca-custom" placeholder="模型名（上面选「自己填…」时用这个）" style="display:none">
             <input class="ca-name" placeholder="别名（可空，默认用模型名；对话里按这个名字认）">
           </div>
-          ${capsRow()}
+          ${capsRow(s.thinking_protocols)}
           <div class="d ca-tip" style="font-size:12px;margin-bottom:6px"></div>
           <button class="btn-brand ca-save">保存</button>
           <button class="btn-plain ca-cancel">取消</button>
@@ -2499,6 +2504,8 @@ function bindModels(pane, s, po) {
     f.querySelector(".ca-name").value = (m && m.name) || "";
     const caps = m && Array.isArray(m.caps) ? m.caps : null;
     const cbT = f.querySelector(".ca-cap-tools"), cbV = f.querySelector(".ca-cap-vision");
+    const protocol = f.querySelector(".ca-thinking-protocol");
+    if (protocol) protocol.value = m?.thinking_protocol || "";
     // 编辑一条没标过能力的老模型：两项都勾上（等于「按常见情况算」），人改了才落盘
     if (cbT) cbT.checked = !caps || caps.includes("tools");
     if (cbV) cbV.checked = !caps || caps.includes("vision");
@@ -2579,8 +2586,11 @@ function bindModels(pane, s, po) {
       const was = editM >= 0 ? s.models[editM] : null;
       const cbT = f.querySelector(".ca-cap-tools"), cbV = f.querySelector(".ca-cap-vision");
       const caps = [cbT && cbT.checked ? "tools" : "", cbV && cbV.checked ? "vision" : ""].filter(Boolean);
+      const thinkingProtocol = f.querySelector(".ca-thinking-protocol")?.value || "";
       // 保留条目上别处写的字段（比如以后加的备注），只覆盖这几样；地址和 Key 由服务端按渠道压平
       const entry = { ...(was || {}), name, channel: chan, model, caps };
+      if (thinkingProtocol) entry.thinking_protocol = thinkingProtocol;
+      else delete entry.thinking_protocol;
       if (was) s.models[editM] = entry; else s.models.push(entry);
       openChans.add(chan);
       // 改的正好是当前默认那条，且改了名字：默认项要跟着改，不然 active_model 指向一个不存在的名字
@@ -3433,9 +3443,7 @@ async function renderAgentPane(pane, s) {
     </div>
     <div class="card-item">
       <div class="t">思考强度</div>
-      <select id="ag-thinking"><option value="low">低</option></select>
-      <div class="d" id="ag-thinking-note" style="margin-top:6px"></div>
-      <div class="ok-msg" id="ag-thinking-msg"></div>
+      <div id="ag-thinking" class="thinking-quick"></div>
     </div>
     <div class="card-item">
       <div class="t">执行权限模式</div>
@@ -3536,26 +3544,7 @@ async function renderAgentPane(pane, s) {
   const goJudge = pane.querySelector("#ag-goto-judge");
   if (goJudge) goJudge.onclick = (e) => { e.preventDefault(); gotoModelsField(s, "judge"); };
   renderEngineCard(pane.querySelector("#ag-engines"));
-  renderThinkingCard(pane.querySelector("#ag-thinking"), pane.querySelector("#ag-thinking-note"), pane.querySelector("#ag-thinking-msg"));
-}
-/**
- * 「思考模式」下拉。
- *
- * 选项的说明文字一律由服务端算（/api/thinking）：各家的参数名不一样，而且换了模型、
- * 换了引擎，同一档的含义就变了。前端写死一张表迟早写歪成「界面说已关闭、实际什么都没发」。
- * 服务端说这一档对当前模型不生效，这里就把原因原样显示出来，不拿一句"已关闭"糊过去。
- */
-async function renderThinkingCard(sel, note, msg) {
-  const d = await fetch("/api/thinking").then((r) => r.json()).catch(() => null);
-  if (!d || !d.levels) return;
-  sel.innerHTML = d.levels.map((l) => `<option value="${esc(l.level)}"${l.level === (d.current || "low") ? " selected" : ""}>${esc(l.label)}</option>`).join("");
-  sel.onchange = async () => {
-    if (!msg) return; // 别处复用这张卡时不带存档位的格子，只更新说明
-    msg.textContent = "保存中…";
-    const ok = await saveSettings({ agent: { thinking: sel.value } }, null);
-    msg.textContent = ok ? "✓ 已保存并生效" : (lastSaveError || "保存失败");
-  };
-  if (note) note.textContent = "";
+  renderThinkingSlider(pane.querySelector("#ag-thinking"));
 }
 /**
  * `2.1.278 (Claude Code)` → `2.1.278`；`codex-cli 0.154.0` → `0.154.0`。

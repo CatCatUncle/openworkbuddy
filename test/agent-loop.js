@@ -228,6 +228,39 @@ const emptyAN = (m) => m.role === "assistant" && (!m.content || (Array.isArray(m
   console.warn = (...a) => warns.push(a.join(" ")); // 桩会让几道闸「问不成」，那几句留痕照常打，只是别刷屏
 
   try {
+    {
+      const { _scan, scanOutputs } = require(mod("agent"));
+      await scanOutputs(TMP); // 先启动线程，测试只控制本轮基线请求。
+      const { w } = _scan.worker();
+      const post = w.postMessage;
+      const name = "并行快照.md";
+      let dir, modelBeforeScan, fileBeforeScan;
+      const llm = scripted([
+        { text: "", toolCalls: [{ id: "baseline-write", name: "write_file", input: { path: name, content: "测试" } }], stopReason: "tool_use" },
+        { text: "写好了。", toolCalls: [], stopReason: "end_turn" },
+      ]);
+      w.postMessage = function (msg) {
+        if (msg.m.op !== "scan" || msg.m.root !== dir) return post.call(this, msg);
+        w.postMessage = post;
+        setImmediate(() => {
+          modelBeforeScan = llm.seen.length > 0;
+          fileBeforeScan = fs.existsSync(path.join(dir, name));
+          post.call(w, msg);
+        });
+      };
+      try {
+        const { events } = await runOnce({
+          llm, setup: (root) => { dir = root; },
+          history: [{ role: "user", content: "写一份测试文件。" }],
+        });
+        eq(modelBeforeScan, true, "后台快照没回，首个模型请求已经发出");
+        eq(fileBeforeScan, false, "后台快照没回，模型请求的写入仍在等");
+        ok(events.some((e) => e.type === "files" && e.changed.includes(name)), "快照就绪后写入，产出归属本轮");
+      } finally {
+        w.postMessage = post;
+      }
+    }
+
     // ── ⑦ currentAsk：用户这次要的到底是哪句 ────────────────────────────────
     console.log("\n⑦ currentAsk：三处统一一个口径");
     {
@@ -275,7 +308,7 @@ const emptyAN = (m) => m.role === "assistant" && (!m.content || (Array.isArray(m
       const stats = { prompt: 0, completion: 0, cached: 0, calls: 0, startedAt: Date.now() };
       const llm = scripted([{ text: "接着做。", toolCalls: [{ id: "ls1", name: "list_files", input: {} }], stopReason: "tool_use" }]);
       try {
-        const { history } = await runOnce({
+        const { history, events } = await runOnce({
           llm,
           config: cfgOf({ max_steps: 1, auto_continue_rounds: 1, continue_gate: true }, { decide: { api_key: "假 Key，这趟根本不发网络" } }),
           // 最前面垫一轮闲聊：旧写法「整段会话第一条 user」拿到的是「先聊聊天气」，第②③处真跑也会红，不只靠上面的源码正则
@@ -284,9 +317,12 @@ const emptyAN = (m) => m.role === "assistant" && (!m.content || (Array.isArray(m
             { role: "user", content: "写一份很长的年报" }, { role: "assistant", text: "先列了提纲", toolCalls: [] }, { role: "user", content: "继续" },
           ],
           stats,
-          getInterject: () => (fed ? [] : ((fed = true), ["封面用蓝色"])),
+          getInterject: () => (fed ? [] : ((fed = true), [{ text: "封面用蓝色", id: "waiting.1" }])),
         });
         ok(userTexts(history).some((c) => c.startsWith("【用户插话") && c.includes("封面用蓝色")), "插话真的插进去了（不然下面几条测的不是插话）");
+        ok(userTexts(llm.seen[0]).some((c) => c.includes("封面用蓝色")) &&
+          events.filter((e) => e.type === "interject" && e.interjectId === "waiting.1").length === 1,
+        "等待期间的补充随首个模型请求发送，确认事件只出现一次");
         ok(got.gate !== undefined, "续跑前那道闸真的走到了（不然第③处根本没测到）", got);
         eq(got.skill, "写一份很长的年报", "第①处（记忆召回 / 技能那道闸）：不是「继续」");
         eq(stats.asked, "写一份很长的年报", "第②处（弹问用户那道闸）");
@@ -386,6 +422,28 @@ const emptyAN = (m) => m.role === "assistant" && (!m.content || (Array.isArray(m
       await rt.compactHistory(crowded);
       eq(calls, 1, "裁剪腾不出足够空间时走原来的模型摘要");
       eq(JSON.stringify(crowded), crowdedBefore, "摘要失败后还保有候选结果原文");
+
+      const notes = [];
+      let summaries = 0, requestChars = 0, requestText = "";
+      const meterHistory = require(mod("agent")).historyChars;
+      const { events: turnEvents } = await runOnce({
+        config: cfgOf({ compact_threshold_chars: 20000, compact_keep_turns: 1 }),
+        history: historyOf("新".repeat(15000)),
+        getInterject: () => notes.splice(0),
+        llm: { provider: "mock", model: "假压缩器", async chat({ history, tools }) {
+          if (!tools.length) {
+            summaries++;
+            notes.push("压缩时补的要求");
+            return { text: "", usage: null };
+          }
+          requestChars = meterHistory(history);
+          requestText = userTexts(history).at(-1);
+          return { text: "已整理。", toolCalls: [], stopReason: "end_turn", usage: null };
+        } },
+      });
+      eq(summaries, 1, "首步摘要失败只尝试一次，继续发出工作请求");
+      ok(requestText.endsWith("压缩时补的要求"), "压缩期间的插话赶上首个工作请求");
+      eq(turnEvents.filter(e => e.type === "context").map(e => e.used), [requestChars], "用量条一次显示实际请求中的历史字数");
 
       const forced = historyOf();
       const forcedBefore = JSON.stringify(forced);

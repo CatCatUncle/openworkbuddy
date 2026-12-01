@@ -215,7 +215,8 @@ function askText(opts) {
       `<div class="ask-box" role="dialog" aria-modal="true" aria-label="${esc(title)}">` +
       `<div class="ask-t">${esc(title)}</div>` +
       (o.hint ? `<div class="ask-h">${esc(o.hint)}</div>` : "") +
-      `<input class="ask-in" type="text" autocomplete="off" spellcheck="false">` +
+      (o.multiline ? `<textarea class="ask-in" rows="4" spellcheck="false"></textarea>` :
+        `<input class="ask-in" type="text" autocomplete="off" spellcheck="false">`) +
       `<div class="ask-err" hidden></div>` +
       `<div class="ask-ops"><button type="button" class="btn-plain ask-no">取消</button>` +
       `<button type="button" class="btn-brand ask-ok">${esc(o.ok || "确定")}</button></div></div>`;
@@ -250,7 +251,7 @@ function askText(opts) {
       // 认了的话用户刚打完拼音就被提交了一个半截的名字；按 Esc 想取消拼字，整个框没了
       if (imeKey(e)) return;
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(null); }
-      else if (e.key === "Enter") {
+      else if (e.key === "Enter" && (!o.multiline || e.metaKey || e.ctrlKey)) {
         e.preventDefault(); e.stopPropagation();
         if (check()) done(input.value.trim());
       }
@@ -1719,7 +1720,7 @@ function createTurnUI(userText, turnMode, forSid, shown, into) {
       const hint = document.createElement("div");
       hint.className = "thinking-hint";
       hint.style.cssText = "font-size: 13px;color:var(--owb-text-3);margin:6px 0;display:flex;align-items:center;gap:6px";
-      hint.innerHTML = `<span class="spinner"></span> 第 ${ev.step} 步 · 思考规划中…`;
+      hint.innerHTML = `<span class="spinner"></span> 第 ${ev.step} 步 · 等待模型响应…`;
       // 又开了一步 = 刚才挪出去的那段不是结论，收回折叠区（下面几处 foldTail 同理：后面有真活要干）
       foldTail();
       // 首步的提示放正文（此时还没有过程区，别为它建一个）；后续步的提示进过程区
@@ -1992,13 +1993,14 @@ function createTurnUI(userText, turnMode, forSid, shown, into) {
     } else if (ev.type === "interject") {
       endText();
       // 插队时前端已经放了「等待注入」占位（服务端按 FIFO 注入，转正最早那个就是它）
-      const pend = body.querySelector(".interject-note.pending");
+      const pend = ev.interjectId ? findInterjectNote(ev.interjectId) : body.querySelector(".interject-note.pending");
       if (pend) {
         pend.classList.remove("pending");
         pend.querySelector(".lb").innerHTML = ic("zap") + "已并入当前任务";
       } else {
         const note = document.createElement("div");
         note.className = "interject-note";
+        if (ev.interjectId) note.dataset.interjectId = ev.interjectId;
         note.innerHTML = `<div class="lb">${ic("zap")}已并入当前任务</div>${esc(ev.text || "")}`;
         body.appendChild(note);
       }
@@ -2407,10 +2409,15 @@ function createTurnUI(userText, turnMode, forSid, shown, into) {
     if (turnSid === sessionId) scrollBottom();
   }
   /** 插队请求已被服务端受理但还没到注入间隙：先在对话里放个占位，用户立刻看得到自己说了什么 */
-  function markPendingInterject(text) {
+  function findInterjectNote(id) {
+    return Array.from(body.querySelectorAll(".interject-note[data-interject-id]")).find(note => note.dataset.interjectId === id);
+  }
+  function markPendingInterject(text, waiting = false, id) {
+    if (id && findInterjectNote(id)) return; // 直播可能先于请求确认送到。
     const note = document.createElement("div");
     note.className = "interject-note pending";
-    note.innerHTML = `<div class="lb">${ic("zap")}收到，做完这一步就看这句</div>${esc(text)}`;
+    if (id) note.dataset.interjectId = id;
+    note.innerHTML = `<div class="lb">${ic("zap")}${waiting ? "已收到，开始执行时会读取" : "收到，做完这一步就看这句"}</div>${esc(text)}`;
     body.appendChild(note);
     if (turnSid === sessionId) scrollBottom();
   }
@@ -6945,43 +6952,82 @@ document.addEventListener("click", () => closeAllMenus());
 // ================= 模型选择（输入卡片右下角，仿官方 Auto ▾） =================
 const modelMenu = setupPicker("model-btn", "model-menu");
 const thinkingMenu = setupPicker("thinking-btn", "thinking-menu");
-let quickThinking = null;
 const quickThinkLabel = { auto: "自动", off: "关", low: "低", medium: "中", high: "高" };
-function updateQuickThinkingLabel(level) {
+function updateQuickThinkingLabel(level, unavailable = false) {
   const label = document.getElementById("thinking-label");
-  if (label) label.textContent = quickThinkLabel[level] || "低";
+  if (label) label.textContent = unavailable ? "不适用" : quickThinkLabel[level] || "低";
+}
+async function thinkingSettings(path = "/api/thinking") {
+  const response = await fetch(path);
+  const data = await response.json();
+  if (!response.ok || !Array.isArray(data.levels)) throw new Error(data.error || "无法读取思考强度");
+  return data;
+}
+async function renderThinkingSlider(host, { path = "/api/thinking", onSaved } = {}) {
+  if (!host) return;
+  const ids = ["auto", "off", "low", "medium", "high"];
+  host.innerHTML = `<div class="tq-head"><span data-tq-target></span><output class="tq-current" data-tq-value></output></div>
+    <input class="tq-range" type="range" min="0" max="4" step="1" aria-label="思考强度" disabled>
+    <div class="tq-labels">${ids.map(id => `<span>${quickThinkLabel[id]}</span>`).join("")}</div>
+    <div class="tq-note" aria-live="polite">正在读取思考设置…</div>`;
+  const range = host.querySelector(".tq-range");
+  const output = host.querySelector("[data-tq-value]");
+  const target = host.querySelector("[data-tq-target]");
+  const note = host.querySelector(".tq-note");
+  let data;
+  try { data = await thinkingSettings(path); }
+  catch (error) { note.textContent = error.message; return; }
+  if (!range.isConnected) return;
+  const option = level => data.levels.find(row => row.level === level);
+  const unavailable = () => !!data.locked || !option(data.current)?.supported;
+  const paint = (level, detail) => {
+    const item = option(level);
+    range.value = String(Math.max(0, ids.indexOf(level)));
+    range.setAttribute("aria-valuetext", item?.label || level);
+    const show = level === data.current && unavailable();
+    output.textContent = show ? "不适用" : quickThinkLabel[level] || "";
+    const unavailableNote = level === "auto" && !data.levels.some(row => row.level !== "auto" && row.supported) ? option("off")?.note : "";
+    note.textContent = detail || data.locked || unavailableNote || item?.note || "";
+    target.textContent = data.target || "思考强度";
+  };
+  paint(data.current);
+  onSaved?.(data.current, unavailable());
+  range.disabled = !!data.locked;
+  range.oninput = () => paint(ids[Number(range.value)]);
+  range.onchange = async () => {
+    const level = ids[Number(range.value)];
+    if (level === data.current) return;
+    const item = option(level);
+    if (!item?.supported) { paint(data.current, item?.note || "当前模型不支持该档"); return; }
+    range.disabled = true;
+    try {
+      const ok = await saveSettings({ agent: { thinking: level } }, null);
+      if (!ok) throw new Error("保存思考强度失败");
+      data = await thinkingSettings(path);
+      if (!range.isConnected) return;
+      paint(data.current);
+      onSaved?.(data.current, unavailable());
+    } catch (error) {
+      paint(data.current, error.message);
+    } finally {
+      range.disabled = !!data.locked;
+    }
+  };
 }
 async function renderQuickThinking() {
   if (!thinkingMenu) return;
-  const ids = ["auto", "off", "low", "medium", "high"];
-  thinkingMenu.innerHTML = `<div class="thinking-quick"><div class="tq-head"><span>思考强度</span><span class="tq-current" data-tq-value>低</span></div><div class="tq-options" role="group" aria-label="思考强度">${ids.map((id) => `<button type="button" class="tq-option" data-level="${id}" aria-pressed="false">${quickThinkLabel[id]}</button>`).join("")}</div></div>`;
-  const value = thinkingMenu.querySelector("[data-tq-value]"), options = [...thinkingMenu.querySelectorAll(".tq-option")];
-  const data = await fetch("/api/thinking").then(r => r.json()).catch(() => null);
-  quickThinking = data;
-  let saved = ids.indexOf(data?.current || "low"); if (saved < 0) saved = 2;
-  const draw = (level) => {
-    value.textContent = quickThinkLabel[level] || quickThinkLabel.low;
-    options.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.level === level)));
-    updateQuickThinkingLabel(level);
-  };
-  draw(ids[saved]);
-  options.forEach((button) => { button.onclick = async () => {
-    const level = button.dataset.level;
-    if (level === (data?.current || "low")) return;
-    const group = button.parentElement;
-    group.classList.add("is-saving");
-    let ok = false;
-    try {
-      if (typeof saveSettings === "function") ok = await saveSettings({ agent: { thinking: level } }, null);
-      else {
-        const response = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agent: { thinking: level } }) });
-        ok = response.ok;
-      }
-      if (ok) { if (data) data.current = level; draw(level); }
-      else draw(data?.current || "low");
-    } catch { draw(data?.current || "low"); }
-    group.classList.remove("is-saving");
-  }; });
+  const sid = sessionId;
+  const model = currentSessModel();
+  const q = new URLSearchParams();
+  if (sid && !inAssistMode) q.set("sessionId", sid);
+  else if (model) q.set("model", model);
+  thinkingMenu.innerHTML = '<div class="thinking-quick"></div>';
+  await renderThinkingSlider(thinkingMenu.firstElementChild, {
+    path: "/api/thinking?" + q,
+    onSaved: (level, unavailable) => {
+      if (sid === sessionId && model === currentSessModel()) updateQuickThinkingLabel(level, unavailable);
+    },
+  });
 }
 thinkingMenu?.addEventListener("click", (event) => event.stopPropagation());
 document.getElementById("thinking-btn")?.addEventListener("click", () => { if (thinkingMenu.classList.contains("show")) renderQuickThinking(); });
@@ -7001,7 +7047,6 @@ async function refreshSettingsCache() {
     // 首次拿到配置时给还没动过的新对话套上「沿用上次模型」；之后的刷新不再动，免得盖掉用户手动清掉的选择
     if (!refreshSettingsCache._inited) { refreshSettingsCache._inited = true; if (sessionId === null && !pendingModel) pendingModel = defaultPendingModel(); }
     updateModelLabel();
-    updateQuickThinkingLabel(settingsCache.agent?.thinking || "low");
     document.getElementById("ws-label").textContent = settingsCache.workspace_dir.split(/[\\/]/).pop() || "工作空间";
     renderModelMenu();
     renderWsMenu();
@@ -7073,6 +7118,14 @@ function updateModelLabel() {
   const text = eng ? (eng.model || eng.label) : (ov || (typeof taskDefaultModel === "function" ? taskDefaultModel() : settingsCache.active_model));
   const btn = document.getElementById("model-btn");
   document.getElementById("model-label").textContent = modelShown(text) || "选择模型";
+  const thinkingLabel = document.getElementById("thinking-label");
+  if (thinkingLabel) {
+    const target = JSON.stringify([sessionId, text, eng?.id, settingsCache.agent?.thinking]);
+    if (thinkingLabel.dataset.target !== target) {
+      thinkingLabel.dataset.target = target;
+      thinkingLabel.textContent = "";
+    }
+  }
   // 本机 CLI 在跑的时候，光看模型名跟 API 模型长得一模一样——用户分不清这次花不花钱。
   // 换成显示器图标 + 一句「谁在跑、花不花钱」的悬停说明，扫一眼就知道自己在哪条路上
   if (btn) {

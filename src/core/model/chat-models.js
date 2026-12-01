@@ -231,6 +231,14 @@ function commitTemplate(config, plan, key) {
   return row;
 }
 
+/** @param {any} model @param {any} channel */
+function applyChannel(model, channel) {
+  // 通义的对话接口在兼容层，媒体接口在原生层。
+  model.base_url = baseForUse(channel.base_url, "chat", channel.kind);
+  model.api_key = channel.api_key;
+  model.provider = protoOfChannel(channel);
+}
+
 /**
  * 还没有 models 表的老配置（provider / openai / anthropic 三块）：只把填了 Key 的那家搬成一条模型。
  * 以前这一步会顺手塞进五家厂商的模板行——用户看到的就是一排没 Key 的占位渠道。
@@ -319,9 +327,7 @@ function normalize(config) {
     m.channel = prov.id;
     // 压平：地址、Key、协议照旧写在模型条目上，下游那十来处读扁平字段的代码完全无感。
     // 地址过一遍 baseForUse：通义那家的对话在兼容层、画图在原生层，渠道只存一个地址，用时换对的那个
-    m.base_url = baseForUse(prov.base_url, "chat", prov.kind);
-    m.api_key = prov.api_key;
-    m.provider = protoOfChannel(prov);
+    applyChannel(m, prov);
   }
 
   config.providers = providers;
@@ -381,6 +387,6 @@ function testPlan(config, body) {
 }
 
 module.exports = {
-  normalize, modelsOf, testPlan, chanKeyOf, nameForKind, wantsChannel,
+  normalize, applyChannel, modelsOf, testPlan, chanKeyOf, nameForKind, wantsChannel,
   pruneSeededPresets, SEEDED_PRESETS, templates, planTemplate, planCustom, trimEndpoint, commitTemplate, legacyRows, isLocalBase,
 };

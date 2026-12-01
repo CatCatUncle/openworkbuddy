@@ -258,6 +258,12 @@ openworkbuddy "帮我写一份本周周报" # 单发：跑完就退
 openworkbuddy # 交互：连续对话，打一个 / 出命令菜单
 cat error.log | openworkbuddy "这是什么问题" # 管道：管道内容当材料送进去
 openworkbuddy -q "生成本周周报" > 周报.md # 文件里只有周报，没有进度条
+openworkbuddy run --no-stdin -q "生成本周周报" > 周报.md # 脚本单发，跳过标准输入
+openworkbuddy paths config # 只输出配置文件路径
+openworkbuddy models # 离线查看模型和渠道
+openworkbuddy models test "中转站 Qwen" # 向指定渠道发一次固定 ping
+openworkbuddy sessions --search "销售数据" # 在本机搜索桌面和终端会话
+openworkbuddy run -m "中转站 Qwen" "生成周报" # 本次按模型名称指定渠道
 
 openworkbuddy engines use claude-code # 换执行引擎：跑在你已经付过钱的订阅上，不烧 API 额度
 ```
@@ -278,6 +284,7 @@ openworkbuddy engines use claude-code # 换执行引擎：跑在你已经付过�
 
 ## 最新动态
 
+- **12-01** v0.21.0：首轮响应更快，运行可插话、排队可补充，技能按需加载，CLI 支持会话列表和 JSON 输出。
 - **11-30** v0.20.2：模型限流按上游提示退避，长任务减少摘要等待，回复首段更快显示。
 - **11-23** v0.20.1：区分编辑和圈选批注图标，修复「本对话」漏列旧产出和统计不准的问题。
 

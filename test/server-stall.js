@@ -697,7 +697,7 @@ function partE() {
     filesAt >= 0 && /scanOutputs\([^)]*\)\.then\(/.test(filesRoute) && !/\boutputFiles\(/.test(filesRoute));
   ok("进程退出补写：exit 钩子挂着，第一件就是会话",
     /process\.on\("exit", flushPendingWritesSync\)/.test(S) && /function flushPendingWritesSync\(\) \{\s*flushSessionSavesSync\(\);/.test(S));
-  ok("两处任务发射器都走后台（scan: true），开跑前都等基线落定",
+  ok("两处任务发射器都走后台（scan: true），执行外部引擎或内置工具前都等基线落定",
     (AG.match(/scan: true/g) || []).length >= 2 && (AG.match(/await filesOut\.ready;/g) || []).length === 2);
   ok("每一步的中止信号是 stepSignal，finally 里 release；agent.js 代码里不再有 AbortSignal.any(",
     /stepSignal\(\[stallCtl\.signal, stopSignal\]/.test(AG) && /stepSig\.release\(\);/.test(AG) && !/AbortSignal\.any\(/.test(code(AG)));

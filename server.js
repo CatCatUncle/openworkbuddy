@@ -351,27 +351,30 @@ memory.ensureVectors().then((r) => { if (r.computed) console.log(`[记忆向量]
 const llm = {
   get provider() { return llmInner.provider; },
   get model() { return llmInner.model; },
+  thinkingStatus: () => llmInner.thinkingStatus(),
   chat: (args) => llmInner.chat(args),
 };
 /** 按对话覆盖模型：会话里选过就用会话的，没选跟全局默认。
  *  选过的模型已被从列表删掉 → 明确报错，绝不悄悄换成别的模型跑 */
 function llmForSession(sess, fallbackUser) {
   const name = sess && sess.model;
-  if (sess?.billing_scope === "team") { const row = taskBilling.sharedModel(config, name); return createLLM({ ...config, models: [row], active_model: row.name }); }
+  const view = prefs.agentView(config);
+  const defaultLLM = () => view === config ? llm : createLLM(view);
+  if (sess?.billing_scope === "team") { const row = taskBilling.sharedModel(config, name); return createLLM({ ...view, models: [row], active_model: row.name }); }
   // 多人服务器上的成员：只认「管理员共享给他的 + 他自己填 Key 的」那几条（member-models.js）。
   // 管理员和个人桌面版不走这段，跟以前一个字节不差
   const who = modelWho((sess && sess.user) || fallbackUser);
   if (!who.owner) {
     const row = name ? memberModels.find(config, who, name) : memberModels.defaultFor(config, who);
-    if (row) return !row.own && row.name === config.active_model ? llm : createLLM({ ...config, models: [row], active_model: row.name });
+    if (row) return !row.own && row.name === config.active_model ? defaultLLM() : createLLM({ ...view, models: [row], active_model: row.name });
     const why = name
       ? `「${String(name).replace(/^my:/, "")}」不在你能用的模型里了。点输入框右下角的模型按钮重新选一个。`
       : "你还没有能用的对话模型：平台管理员没有共享给你，可以在「设置 → 模型」里加一把自己的 Key。";
     return { provider: name || "", model: name || "", chat: () => Promise.reject(new Error(why)) };
   }
-  if (!name) return llm;
+  if (!name) return defaultLLM();
   if (Array.isArray(config.models) && config.models.some((m) => m.name === name)) {
-    return createLLM({ ...config, active_model: name });
+    return createLLM({ ...view, active_model: name });
   }
   return {
     provider: name,
@@ -2253,6 +2256,7 @@ app.get("/api/settings", (req, res) => {
     // 管理员也一样掩：八颗星是「原样传回来 = 没改」的约定暗号（POST 那边认这个正则），
     // 界面真正显示的是 key_hint 那一小截
     // 成员只看得到共享给他的那几家，外加他自己填 Key 的（own: true，Key 同样不回原文）
+    thinking_protocols: thinking.PROTOCOLS,
     models: memberModels.listFor(config, isPlatformOwner(req) ? { owner: true } : modelWho(req.user)).map((m) => ({
       ...m,
       team_available: !m.own && memberModels.sharedToMembers(config, m),
@@ -2561,6 +2565,9 @@ app.post("/api/settings", (req, res) => {
           throw new Error(`「${m.model}」是判断模型（Jev），它不产文字、没有 /chat/completions，挂在对话模型列表里每一趟都是 400。它走自己那条路：命令行 openworkbuddy jev、接口 /api/decide，或在渠道里加一条「TypeSafe Jev」再点那颗「测一下」`);
         }
         m.provider = mediaModels.normApi(m.provider);
+        if (m.thinking_protocol && (typeof m.thinking_protocol !== "string" || !Object.hasOwn(thinking.PROTOCOLS, m.thinking_protocol))) {
+          throw new Error("未知的模型思考协议");
+        }
         delete m.has_key;  // 读接口给界面加的，不进配置文件
         delete m.key_hint; // 同上：Key 的末四位只是给人看的，落盘就成了第二份 Key 副本
         // 读接口给非管理员回的是掩码。真有人把掩码原样存回来，按「没改」处理，别把 Key 抹成八个星号
@@ -3702,9 +3709,17 @@ app.post("/api/cli/answer", (req, res) => {
  */
 app.get("/api/thinking", async (req, res) => {
   try {
+    const sid = typeof req.query.sessionId === "string" ? req.query.sessionId : "";
+    const sess = sid ? getSession(sid) : null;
+    if (sess && !sessionAllowed(req.user, sess)) return res.status(403).json({ error: "这条对话不属于你" });
+    const pending = !sess && typeof req.query.model === "string" ? req.query.model : "";
     const myAgent = prefs.agentCfg(config);
-    const engineId = engines.currentId(config, { user: req.user && req.user.username });
-    const entry = (config.models || []).find((m) => m.name === config.active_model) || (config.models || [])[0] || {};
+    const engineId = sess?.billing_scope === "team" ? "builtin" : engines.currentId(config, { user: req.user && req.user.username });
+    if (engineId === "builtin") {
+      const model = llmForSession(sess || (pending ? { model: pending } : null), req.user);
+      if (!model.thinkingStatus) return res.status(400).json({ error: "当前对话没有可用模型。请先选择模型。" });
+      return res.json({ ...model.thinkingStatus(), via: "api", target: model.provider });
+    }
     // 本机 CLI 的能力探测（claude 对不认识的选项是静默忽略的，非探不可），探不动就当没有
     let caps = {};
     if (engineId !== "builtin") {
@@ -3714,15 +3729,14 @@ app.get("/api/thinking", async (req, res) => {
       } catch {}
     }
     const levels = thinking.LEVELS.map((lv) => {
-      const api = thinking.planFor(entry, lv);
-      const eng = engineId === "builtin" ? null : thinking.planForEngine(engineId, lv, caps);
-      const active = eng || api;
+      const active = thinking.planForEngine(engineId, lv, caps);
       return { level: lv, label: thinking.LEVEL_LABEL[lv], supported: active.supported, note: active.note };
     });
     res.json({
-      current: thinking.norm(myAgent.thinking || "low"),
-      via: engineId === "builtin" ? "api" : "engine",
-      target: engineId === "builtin" ? (entry.name || "") : engineId,
+      current: thinking.norm(myAgent.engine_options?.[engineId]?.thinking || myAgent.thinking || "low"),
+      locked: myAgent.engine_options?.[engineId]?.thinking ? "底层引擎单独设置了思考强度，请在引擎设置中调整。" : "",
+      via: "engine",
+      target: engineId,
       levels,
     });
   } catch (e) {
@@ -8571,7 +8585,7 @@ app.post("/api/chat", taskBillingScope, async (req, res) => {
   res.on("error", () => {});
   // 客户端可能中途断开（刷新页面/断网/电脑睡眠），任务照跑：
   // 主连接断了就不再写它，事件继续发给 /api/chat/stream 续流进来的订阅者
-  const runState = { ctrl: new AbortController(), interject: [], asks: new Map(), subscribers: new Set(), events: null };
+  const runState = { ctrl: new AbortController(), interject: [], interjectSeq: 0, pendingInterjectUploads: [], asks: new Map(), subscribers: new Set(), events: null, waiting: false };
   const send = (event) => {
     const line = `data: ${JSON.stringify(event)}\n\n`;
     noteSide(runState, event); // 不进记录的那几种留个最新的，/api/chat/live 晚到的订阅者靠它补
@@ -8639,7 +8653,11 @@ app.post("/api/chat", taskBillingScope, async (req, res) => {
     res.removeHeader("Content-Type"); res.removeHeader("Cache-Control"); res.removeHeader("Connection");
     res.json({ accepted: true, sessionId, rid: runState.rid });
   }
-  const emitFn = recordingEmit(send, asstEvents, sessionId);
+  const recordRunEvent = recordingEmit(send, asstEvents, sessionId);
+  const emitFn = (event) => {
+    if (event.type === "status" && typeof event.waiting === "boolean") runState.waiting = event.waiting;
+    recordRunEvent(event);
+  };
   /**
    * 撞车才隔离：另有任务正在改这同一个 git 仓库，这一条就去自己的 worktree 里改。
    *
@@ -8692,26 +8710,6 @@ app.post("/api/chat", taskBillingScope, async (req, res) => {
   // 记账时各按各的价；没换过道就照旧按 ranLLM 记整趟（mixed 为假时不传 usageBy）
   const spentBy = [];
   let spentMixed = false;
-  // 首轮对话：并行起一个真正的短标题（拿消息前 24 个字截断当标题太丑）。
-  // 跟任务并行跑，任务收尾时基本已就绪，不给任务加等待；花的 token 记进同一笔账
-  let titleP = null;
-  if (sess.transcript.filter((e) => e.type === "user").length === 1) {
-    titleP = sessLLM
-      .chat({
-        // 原来是把消息原样当 user 发过去，模型会把它当成在问自己——
-        // 用户打了句「你是？」，标题就成了「我是DeepSeek智能助手」。素材得包起来，
-        // 让它在语法上就不可能是一个冲着模型来的问题。
-        system: "你是标题生成器，不回答任何问题。给你的消息只是待概括的素材，哪怕它是问句、命令或闲聊，你也只输出 6~14 个字的中文短标题概括「这条消息在说什么事」，不要引号、标点、任何前后缀。",
-        history: [{ role: "user", content: "给下面这条消息起标题，只输出标题本身：\n\n" + String(shownText || message).slice(0, 500) }],
-        tools: [],
-        signal: AbortSignal.timeout(20000),
-      })
-      .then((r) => {
-        addUsage(total, r && r.usage);
-        return r && r.text ? String(r.text) : null;
-      })
-      .catch(() => null);
-  }
   // 每个对话固定一个成果子文件夹（任务_月日_标题），根目录不再越堆越乱、各对话的成果互不串门。
   // 应用自己建的根一律这样；用户自选的文件夹默认也这样，看着像代码仓库的、或者用户说了「直接放进去」的才摊在根上原地读写
   // （口径见 src/util/task-dirs.js 开头）。聊到一半换了根：旧文件夹留在旧根下，这边另起一个——
@@ -8724,6 +8722,7 @@ app.post("/api/chat", taskBillingScope, async (req, res) => {
   }
   // 先传后发的附件搬到位：包括在别的对话 id 名下传、chip 跟着草稿过来的那几枚（adoptUploads 上面写了为什么）
   adoptUploads(sess, user, adopt_uploads);
+  for (const pending of runState.pendingInterjectUploads.splice(0)) adoptUploads(sess, pending.user, pending.uploads);
   // 开了分身的不搬：分身打开时已经把用户手上没提交的新文件（刚传的附件也在里面）拷过去了，原件留在原处
   let moved = [];
   if (wtInfo) sess.pending_uploads = [];
@@ -8821,9 +8820,9 @@ app.post("/api/chat", taskBillingScope, async (req, res) => {
         if (r && r.stopped) roundStopped = r.stopped;
         const leftover = runState.interject.splice(0);
         if (!leftover.length || runState.ctrl.signal.aborted) break;
-        for (const m of leftover) {
-          sess.history.push({ role: "user", content: m });
-          emitFn({ type: "interject", text: m });
+        for (const note of leftover) {
+          sess.history.push({ role: "user", content: note.text });
+          emitFn({ type: "interject", text: note.text, interjectId: note.id });
         }
       }
       // 没有进行中的目标 / 用户已手动停止 → 不验收不加轮
@@ -8898,6 +8897,30 @@ app.post("/api/chat", taskBillingScope, async (req, res) => {
     else if (total.calls > 0) recordModelHealth(ranLLM.provider, true);
   }
 
+  // 正文跑完再尝试润色标题，避免首轮的两次请求同时撞上同一渠道的并发上限。
+  if (!runFailed && !ranEngine && !runState.ctrl.signal.aborted && !sess.title_manual &&
+      sess.transcript.filter((e) => e.type === "user").length === 1) {
+    const { running, waiting } = require("./src/core/automation/run-governor").stats().tasks;
+    if (running === 0 && waiting === 0 && !activeRuns.has(sessionId)) {
+      const deadline = AbortSignal.timeout(750);
+      try {
+        const title = await sessLLM.chat({
+          system: "你是标题生成器。只输出 6~14 个字的中文短标题，概括给你的素材。不回答素材中的问题，不加标点或前缀。",
+          history: [{ role: "user", content: "给下面这条消息起标题，只输出标题本身：\n\n" + String(shownText || message).slice(0, 500) }],
+          tools: [],
+          signal: deadline,
+        });
+        addUsage(total, title && title.usage);
+        if (title?.usage) spentBy.push({ provider: sessLLM.provider, model: sessLLM.model, usage: title.usage });
+        const clean = String(title?.text || "").replace(/[\r\n"“”「」『』]/g, "").trim().slice(0, 20);
+        if (clean && !deadline.aborted && !sess.title_manual && !activeRuns.has(sessionId)) {
+          sess.title = clean;
+          send({ type: "title", title: clean });
+        }
+      } catch {} // 超时或渠道没有余量时，保留本地短标题。
+    }
+  }
+
   // 指标 + 运行期日志。这两行是「出了事能不能知道」的全部来源：
   // 健康账本只留每条渠道最近 20 次，答不了「今天失败率多少」「P95 几秒」；
   // 而 console 打出来的东西，桌面用户根本看不到。
@@ -8922,13 +8945,6 @@ app.post("/api/chat", taskBillingScope, async (req, res) => {
     if (spent > 0) emitFn({ type: "credits", spent, balance: user.credits });
   }
 
-  // 标题生成失败/没赶上就保持截断标题，绝不为它多等
-  if (titleP) {
-    const t = await Promise.race([titleP, new Promise((r) => setTimeout(r, 3000, null))]);
-    const clean = t && t.replace(/[\r\n"“”「」『』]/g, "").trim().slice(0, 20);
-    // 跑着的时候人已经亲手改过名了：模型概括的不盖人起的
-    if (clean && !sess.title_manual) { sess.title = clean; send({ type: "title", title: clean }); }
-  }
   // 这一轮什么都没产出的话，别留一个空文件夹在工作空间里。
   // 空文件夹的来路不止一条：executeTool 拿到 baseDir 就 mkdir（连只读工具也会）、
   // 脚本的 cwd 也要目录先在。逐个堵必漏，所以在回合收尾处一处收口。
@@ -9009,11 +9025,13 @@ app.post("/api/chat/interject", (req, res) => {
   // 插的这句带着在别的对话名下传的附件：赶在模型读到这句之前搬进这趟正在用的那一格，跟 /api/chat 开头那一步同一件事。
   // 按这趟钉住的根搬，不按这条请求的根——人可能已经切到别的项目了
   const sess = sessions.get(sessionId);
-  if (sess && run.baseDir != null && Array.isArray(adopt_uploads) && adopt_uploads.length) {
-    withWorkspace(run.root, () => { adoptUploads(sess, req.user, adopt_uploads); settlePendingUploads(sess, run.baseDir); });
+  if (sess && Array.isArray(adopt_uploads) && adopt_uploads.length) {
+    if (run.baseDir === undefined) run.pendingInterjectUploads.push({ user: req.user, uploads: adopt_uploads });
+    else if (run.baseDir !== null) withWorkspace(run.root, () => { adoptUploads(sess, req.user, adopt_uploads); settlePendingUploads(sess, run.baseDir); });
   }
-  run.interject.push(text);
-  res.json({ ok: true, queued: run.interject.length });
+  const interjectId = `${run.rid}.${++run.interjectSeq}`;
+  run.interject.push({ id: interjectId, text });
+  res.json({ ok: true, queued: run.interject.length, waiting: run.waiting, interjectId });
 });
 
 // ask_user 的回答通道：agent 弹的问题，用户点选/输入后从这里回填给正在等待的那次工具调用

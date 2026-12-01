@@ -2558,7 +2558,8 @@ function updateSendUI() {
 }
 function renderQueueBar() {
   const bar = document.getElementById("queue-bar");
-  const q = (sessionId && sessionQueues.get(sessionId)) || [];
+  const sid = sessionId;
+  const q = (sid && sessionQueues.get(sid)) || [];
   if (!curBusy() && !q.length) { bar.classList.remove("show"); bar.innerHTML = ""; return; }
   bar.classList.add("show");
   // 说人话：讲清「现在怎么插话」「怎么停」「想并行怎么办」三件事，停止给一颗真按钮，别让用户去找 ◼ 在哪
@@ -2572,9 +2573,18 @@ function renderQueueBar() {
         title="等当前任务做完再按顺序开始">${ic("hourglass")}排队</button>
     </span>` : "";
   bar.innerHTML =
-    q.map((m, i) => `<span class="q-chip" title="${esc(m.text)}"><span class="qt">${ic("hourglass")}${esc(m.text.slice(0, 30))}</span><span class="qx" data-i="${i}" title="取消这条">${ic("x", "i-sm")}</span></span>`).join("") +
+    q.map((m, i) => `<span class="q-chip" title="${esc(queuedMessage(m))}">
+      <span class="qt">${ic("hourglass")}${esc(m.text.slice(0, 30))}</span>
+      <button type="button" class="qa" data-i="${i}" title="补充此排队任务"${m.editing ? " disabled" : ""}><span>补充</span>${m.notes?.length ? ` · ${m.notes.length}` : ""}</button>
+      <button type="button" class="qx" data-i="${i}" title="取消这条" aria-label="取消这条">${ic("x", "i-sm")}</button>
+    </span>`).join("") +
     (curBusy() ? `<span class="qb-hint"><span>我正忙着这件事。下面打字按 Enter，这条${busySendMode === "queue" ? "排到队尾，等我做完再开始" : "我做完这一步就看"}。</span>${sw}<button type="button" class="qb-stop" title="停下当前任务（Esc）">${ic("square")}让我停下</button><span>想同时做别的，点左上「新建任务」。</span></span>` : "");
-  bar.querySelectorAll(".qx").forEach(x => x.onclick = () => { q.splice(+x.dataset.i, 1); renderQueueBar(); });
+  bar.querySelectorAll(".qa").forEach(b => b.onclick = () => supplementQueued(sid, q[+b.dataset.i]));
+  bar.querySelectorAll(".qx").forEach(x => x.onclick = () => {
+    q.splice(+x.dataset.i, 1);
+    renderQueueBar();
+    drainQueue(sid);
+  });
   bar.querySelectorAll(".qb-o").forEach(b => b.onclick = () => {
     setBusySendMode(b.dataset.m);
     renderQueueBar();  // 开关自己要变色
@@ -2605,24 +2615,49 @@ function queueText(text, adopt) {
   renderQueueBar();
   syncSendBtn();
 }
+function queuedMessage(item) {
+  return [item.text, ...(item.notes || []).map(note => "【补充要求】\n" + note)].join("\n\n");
+}
+async function supplementQueued(sid, item) {
+  if (!item || item.editing) return;
+  item.editing = true;
+  try {
+    const note = await askText({
+      title: "补充排队任务",
+      hint: "补充要求会和原任务一起发送。保存或取消后继续排队。",
+      placeholder: "写下要补充的要求",
+      ok: "加入任务",
+      multiline: true,
+    });
+    if (note && sessionQueues.get(sid)?.includes(item)) {
+      (item.notes ||= []).push(note);
+      toast("已补充到排队任务", "circle-check");
+    }
+  } finally {
+    item.editing = false;
+    if (sid === sessionId) renderQueueBar();
+    drainQueue(sid);
+  }
+}
 function drainQueue(sid) {
   const q = sessionQueues.get(sid);
-  if (!q || !q.length || runningSessions.has(sid)) return;
+  if (!q || !q.length || q[0].editing || runningSessions.has(sid)) return;
   const m = q.shift();
   if (sid === sessionId) renderQueueBar();
-  runTurn(sid, m.text, m.mode, false, undefined, false, m.adopt);
+  runTurn(sid, queuedMessage(m), m.mode, false, undefined, false, m.adopt);
 }
 /** 把一条消息立即注入正在执行的任务；任务恰好刚结束就直接当新一轮跑，两头都不丢消息 */
 async function interjectText(text, sid = sessionId, adopt) {
+  const live = runningSessions.get(sid);
   const resp = await fetch("/api/chat/interject", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ sessionId: sid, message: text, ...adoptBody(sid, adopt) }),
   }).catch(() => null);
   if (resp && resp.ok) {
-    const live = runningSessions.get(sid);
-    if (live && live.ui.markPendingInterject) live.ui.markPendingInterject(text);
-    else toast("收到，做完这一步就看你这句");
+    const { waiting, interjectId } = await resp.json().catch(() => ({}));
+    if (live && runningSessions.get(sid) === live && live.ui.markPendingInterject) live.ui.markPendingInterject(text, waiting, interjectId);
+    else toast(waiting ? "已收到，开始执行时会读取" : "收到，做完这一步就看你这句");
   } else {
     qOf(sid).push({ text, mode: currentMode, adopt });
     if (sid === sessionId) renderQueueBar();

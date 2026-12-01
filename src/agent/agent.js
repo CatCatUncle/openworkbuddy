@@ -298,11 +298,13 @@ const SEND_EMAIL_TOOL = {
 
 const USE_SKILL_TOOL = {
   name: "use_skill",
-  description: "加载一个技能包的完整内容（操作指南与代码模板）。执行对应类型任务前先加载相关技能。",
+  description: "给 name 加载相关技能的完整内容，或给 query 按关键词搜索本机技能目录（只返回名称和简介）。",
   input_schema: {
     type: "object",
-    properties: { name: { type: "string", description: "技能名称" } },
-    required: ["name"],
+    properties: {
+      name: { type: "string", description: "要加载的准确技能名称" },
+      query: { type: "string", description: "找不到合适技能时用这个参数搜索；不用和 name 一起传" },
+    },
   },
 };
 
@@ -781,8 +783,8 @@ function pruneBeforeCompaction(history, used, threshold) {
 }
 
 /** 就地截短老工具结果直到进预算，返回省下的字符数（0 = 本来就没超） */
-function trimHistory(history, maxChars, keepRecent = CTX_RECENT_TOOL_GROUPS) {
-  let total = historyChars(history);
+function trimHistory(history, maxChars, keepRecent = CTX_RECENT_TOOL_GROUPS, usedChars = historyChars(history)) {
+  let total = usedChars;
   if (total <= maxChars) return 0;
   const toolIdx = [];
   history.forEach((e, i) => { if (e.role === "tool") toolIdx.push(i); });
@@ -1230,7 +1232,7 @@ function createAgentRuntime({ config, llm, mcpManager, experts, expertTeams = []
   function teamMembers(team, pool = experts) {
     return (team.members || []).map((n) => pool.find((e) => e.name === n && !e.own)).filter(Boolean);
   }
-  // 技能表走 skills.js 的签名缓存：一轮里这儿要被调 4 次以上，不再每次重读 52 个 skill.md。
+  // 技能表走 skills.js 的签名缓存，候选和自动选择复用每轮同一份目录。
   // 新建/删掉技能当场就认（save_skill 新建的立即可用），就地改写已有 skill.md 最多晚 1 秒
   // who 给了就按这个人过滤：管理员关掉的技能，成员的目录里看不到，点名也加载不了
   function getSkills(who) {
@@ -1239,7 +1241,6 @@ function createAgentRuntime({ config, llm, mcpManager, experts, expertTeams = []
   }
 
   async function baseSystemPrompt(user, hint, baseDir) {
-    const skills = getSkills(user || "");
     // 用户可以给助理改名（设置 → 个性化）。名字得进提示词，不然用户喊"小秘"它一脸茫然
     // 多人服务器上成员可以给自己那个助理另起名字、另加偏好（prefs.assistantFor），按发起这趟的人取
     const mine = prefs.assistantFor(user, config);
@@ -1281,13 +1282,6 @@ function createAgentRuntime({ config, llm, mcpManager, experts, expertTeams = []
       p += `\n- notify_user：推送到已配置接收目标的飞书、企业微信/钉钉或微信。用户要求发消息或通知时使用，按工具回执报告送达。`;
     }
 
-    if (skills.length) {
-      // 描述截到 80 字：这里只是让模型会「选」技能，全文在 use_skill 加载时才给。
-      // 第三方技能爱写整段英文简介，不截的话光这份清单就吃掉小一千 tokens、每一步都重复计费
-      const brief = (d) => { const t = String(d || "").replace(/\s+/g, " ").trim(); return t.length > 80 ? t.slice(0, 80) + "…" : t; };
-      p += `\n\n## 可用技能\n` + skills.map((s) => `- ${s.name}：${brief(s.description)}`).join("\n");
-      p += `\n\n用户提到某个技能名、或这活儿明显对口上面某个技能（写公众号推文有公众号技能、做网页有网页技能），**动手前先 use_skill 把它加载进来照着做**，别凭印象做个大概再回头补。用户装技能就是为了这类活按他那套规矩来。`;
-    }
     p += `
 
 ## 工作规范
@@ -1407,15 +1401,14 @@ mermaid 每次渲染的 id 本来就是随机数，根本不会撞，不需要�
     return p;
   }
 
-  /** 写代码那一档的稳定段。技能只列名字：要用时 use_skill 拿全文，办公那份的简介在这儿是纯开销 */
+  /** 写代码那一档的稳定段，技能候选随任务变化，放在后面的易变段。 */
   function codeSystemPrompt(user, baseDir) {
-    const skills = getSkills(user || "");
     return codeProfile.systemPrompt({
       name: prefs.assistantFor(user, config).name,
       cwd: safeWorkspaceDir(baseDir),
       osLine: { darwin: "macOS", win32: "Windows", linux: "Linux" }[process.platform] || process.platform,
       shell: shellNote(),
-      skillsBlock: skills.length ? `\n\n## 技能\n任务对得上就先 use_skill 加载：${skills.map((s) => s.name).join("、")}` : "",
+      skillsBlock: "",
     });
   }
 
@@ -1605,8 +1598,7 @@ function modePrompt(mode) {
    * 一份技能加载出来长什么样：目录说明 + 正文 + 配套提示。use_skill 和「开工前自动加载」共用这一份，
    * 免得两条路加载出来的技能不一样。
    */
-  function loadSkillText(name, who) {
-    const skills = getSkills(who);
+  function loadSkillText(name, who, skills = getSkills(who)) {
     const skill = skills.find((s) => s.name === name);
     if (!skill) return { skill: null, text: "", skills };
     // folder 型技能自带 scripts/templates 等资源，动态告知 agent 技能目录的绝对路径
@@ -1726,9 +1718,15 @@ function modePrompt(mode) {
       };
     }
     if (tc.name === "use_skill") {
-      const name = (tc.input.name || "").trim();
-      const { skill, text, skills } = loadSkillText(name, user || "");
-      if (!skill) return { content: `技能不存在: ${tc.input.name}。可用: ${skills.map((s) => s.name).join(", ")}`, isError: true };
+      const input = tc.input || {};
+      const name = String(input.name || "").trim();
+      const query = String(input.query || "").trim();
+      if (!name) {
+        if (!query) return { content: "请用 name 指定技能名称，或用 query 搜索技能。", isError: true };
+        return { content: skillGate.searchCatalog(getSkills(user || ""), query), isError: false };
+      }
+      const { skill, text } = loadSkillText(name, user || "");
+      if (!skill) return { content: "找不到这个技能。请用 use_skill 的 query 搜索可用技能。", isError: true };
       // 有「篮子」（顶层任务传进来的 loadedSkills）就把全文放进篮子、挂到系统提示词里，
       // 工具结果只回一张回执。以前全文是作为工具结果进历史的：压缩一次就没了、trimHistory
       // 一截就成空壳，模型跑到第十几步「忘了技能」，其实是技能真的不在它眼前了。
@@ -2420,11 +2418,9 @@ function modePrompt(mode) {
    *
    * 只在百分比真的变了的时候播。长任务一步一算，不挡着的话一轮能往 SSE 里塞几百条一模一样的。
    */
-  function emitContext(history, emit, state, lm) {
+  function emitContext(used, budget, emit, state) {
     if ((config.agent || {}).context_meter === false) return;
-    const budget = ctxBudget(lm || llm); // 跟 compactHistory 同一个口径：用量条上的阈值线就是真会触发压缩的那条
     const threshold = config.agent.compact_threshold_chars || Math.floor(budget * 0.6);
-    const used = historyChars(history);
     const pct = Math.round((used / budget) * 100);
     if (state && state.lastCtxPct === pct) return;
     if (state) state.lastCtxPct = pct;
@@ -2586,7 +2582,7 @@ function modePrompt(mode) {
    * 「已达最大步数 / 已达最大运行时间 / 已手动停止」这三种收尾原样报出去——
    * task-verdict 那层认的就是这几个词，翻译对了，假绿判定在 CLI 引擎上照样生效。
    */
-  async function runViaEngine({ backend, opts = {}, history, emit = () => {}, mode, deadline, stopSignal, baseDir, engineSession, user, projectContext, projectName, lang, sessionId, sec, taskLabel, engineImport, traceNode = tracing.noop }) {
+  async function runViaEngine({ backend, opts = {}, history, emit = () => {}, mode, deadline, stopSignal, baseDir, engineSession, user, projectContext, projectName, lang, sessionId, sec, taskLabel, engineImport, traceNode = tracing.noop, takeInterjections }) {
     const delivery = require("../core/automation/schedule-delivery");
     const deliveryState = delivery.current();
     // 从本机导入的会话接着聊：在它原来的文件夹里跑（server 那边核过属主、核过文件夹还在）。
@@ -2790,10 +2786,18 @@ function modePrompt(mode) {
       if (off.length) emit({ type: "status", notice: true, text: `这一趟是${mode === "plan" ? "计划" : "问答"}模式，本机 CLI 按只读跑；引擎设置里手填的${off.join("、")}这次不用`, depth: 0 });
     }
 
+    let skillIndexDir = "";
     try {
       // claude 那边实际用的档位：engine_options 里手填的 permissionMode 最大（见 claude-code.js）；只读那一趟除外
       const claudeMode = readOnly ? guard.claudeMode : opts.permissionMode || guard.claudeMode;
-      const systemPrompt = await engineSystemPrompt(cwd, mode, user, bridged, { projectContext, history, lang, projectName, engine: backend.id, claudeMode, foreignCwd: !!importCwd, canvasSession: canvasStore.canvasSessionOf(sessionId) });
+      const received = takeInterjections();
+      const skillPrompt = engineSkillsBlock(bridged, user, [currentAsk(history), ...received].join("\n").slice(0, 1000), (rows) => {
+        skillIndexDir = fs.mkdtempSync(path.join(os.tmpdir(), "owb-skill-index-"));
+        const file = path.join(skillIndexDir, "skills.txt");
+        fs.writeFileSync(file, rows.join("\n") + "\n", { mode: 0o600 });
+        return file;
+      });
+      const systemPrompt = await engineSystemPrompt(cwd, mode, user, bridged, { projectContext, history, lang, projectName, engine: backend.id, claudeMode, foreignCwd: !!importCwd, canvasSession: canvasStore.canvasSessionOf(sessionId), skillPrompt });
       await filesOut.ready; // 开跑前的基线必须先落定，否则引擎第一步写的文件会被当成「本来就有」
       const runWith = (resumeId) => backend.run({
         prompt: enginePrompt(history, resumeId, cwd),
@@ -2805,7 +2809,7 @@ function modePrompt(mode) {
         resumeId: resumeId || null,
         // 工作目录之外还要让它读的地方：整个工作区（别的对话的产出、资料库）和技能库正文。
         // 只对 claude 有意义（-p 模式读 cwd 外的文件要审批）；codex 的沙箱读是不限的，它忽略这项
-        addDirs: engineAddDirs(),
+        addDirs: skillIndexDir ? [...engineAddDirs(), skillIndexDir] : engineAddDirs(),
         maxTurns: config.agent.max_steps || 25,
         // 安全档位：这两个 CLI 自带工具、自带循环，写文件跑命令**不经过**本项目的安全中心，
         // 所以档位得翻成它们自己认的开关一路传下去（见 security.engineGuard）
@@ -2839,6 +2843,7 @@ function modePrompt(mode) {
       }
       let r;
       try {
+        takeInterjections(); // 等引擎名额、准备上下文和扫描文件时补的要求，都跟首个请求一起发。
         r = await runWith(resume);
       } catch (e) {
         // 引擎那头的线程没了（Claude Code 默认只留 30 天记录、换了台机器、记录被清过）。以前这个 id 一直留在会话里，
@@ -2879,6 +2884,7 @@ function modePrompt(mode) {
       // model/provider 一并带回：记账那边以前拿 config 里的模型名记这笔（跑的是 Claude Code，账本却写 deepseek-chat）
       return { finalText, usage, stopped: r.stopped || null, sessionId: r.sessionId || null, engine: backend.id, model: opts.model || backend.label, provider: backend.id };
     } finally {
+      if (skillIndexDir) try { fs.rmSync(skillIndexDir, { recursive: true, force: true }); } catch {}
       for (const sp of traceTools.values()) sp.end({ metadata: { interrupted: true }, error: "未收到工具结束事件，任务已收尾" });
       if (beat) beat.stop();
       filesOut.stop(); // 尾随的那次要是烧到 SSE 关掉之后才响，就是往已经断掉的连接里写
@@ -2903,7 +2909,17 @@ function modePrompt(mode) {
   function enginePrompt(history, engineSession, cwd) {
     const list = Array.isArray(history) ? history : [];
     const lastUser = [...list].reverse().find((e) => e && e.role === "user" && typeof e.content === "string");
-    if (engineSession) return lastUser ? lastUser.content + attachedFilesNote(lastUser.content, cwd) : "继续。";
+    if (engineSession) {
+      const request = [];
+      for (let i = list.length - 1; i >= 0; i--) {
+        const e = list[i];
+        if (!e || e.role !== "user" || typeof e.content !== "string") continue;
+        request.unshift(e.content);
+        if (!e.content.startsWith(askGate.INTERJECT_HEAD)) break;
+      }
+      const text = request.join("\n\n") || "继续。";
+      return text + attachedFilesNote(text, cwd);
+    }
     // assistant 的正文在 text 里（老会话里引擎写的是 content，开跑时已被 normalizeHistory 改过来）
     const said = (e) => (e.role === "assistant" ? (typeof e.text === "string" ? e.text : e.content) : e.content);
     const turns = list.filter((e) => e && (e.role === "user" || e.role === "assistant") && typeof said(e) === "string" && said(e).trim());
@@ -2982,18 +2998,21 @@ function modePrompt(mode) {
   /**
    * 技能索引：只给名字和一句话，正文让它按需去读。
    *
-   * 内置引擎有 use_skill 工具，技能表在工具描述里；CLI 引擎没有这个工具，
-   * 也不会自己去翻 skills 目录——不点名它就永远不知道这些技能存在。
-   * 正文不进提示词：几十个技能加起来几万字，每次任务都带等于白烧 token。
+   * 外部引擎没有 use_skill 工具。技能较多时只给候选，其他可用技能可查本轮本地索引。
    */
-  function engineSkillsBlock(bridged) {
+  function engineSkillsBlock(bridged, user, hint, writeIndex) {
     let list = [];
-    try { list = loadSkills(); } catch { return ""; }
+    try { list = getSkills(user || ""); } catch { return ""; }
     if (!list.length) return "";
-    // 一个不落，每个都带正文的完整路径，叫它用自己的读文件工具直接读。
-    // 以前只列前 40 个、剩下的叫它「用 library_list 看全」，读正文也指到 library_read——
-    // 可那两个翻的是资料库，翻不到技能：第 41 个往后的技能，引擎那边等于不存在
     const one = (s) => `- ${s.name}${s.description ? "：" + String(s.description).replace(/\s+/g, " ").slice(0, 60) : ""} → ${s.file || path.join(s.dir, "skill.md")}`;
+    const candidates = skillGate.catalog(list, hint);
+    let lookup = "";
+    if (candidates.length < list.length) {
+      try {
+        const file = writeIndex(list.map(one));
+        lookup = `\n找不到合适候选、或需要确认用户点名的其他技能时，用本机文件工具在下列索引里按关键词搜索。只读匹配的行，再读取需要的正文。\n本地技能索引：${file}\n`;
+      } catch (e) { console.warn(`[技能] 无法创建本地索引：${e.code || "写入失败"}`); }
+    }
     // 你自己那套技能目录（~/.claude/skills、~/.codex/skills）本软件不读：装到那儿，用户在技能页和 / 里都找不到
     const canInstall = bridged && bridged.lent.includes("install_skill");
     const install = canInstall
@@ -3003,7 +3022,7 @@ function modePrompt(mode) {
     return `\n## 你会的技能（${list.length} 个，用户装在 OpenWorkBuddy 里的）\n` +
       "任务对得上其中某个技能时，先用你自己的读文件工具读它的正文（每条箭头后面就是正文文件），再照着做——技能里是用户认可的做法，别凭自己的习惯重来。" +
       "正文里提到的脚本、模板，相对的是正文所在的那个目录。\n" +
-      install + list.map(one).join("\n");
+      install + candidates.map(one).join("\n") + lookup;
   }
 
   async function engineSystemPrompt(cwd, mode, user, bridged, extra = {}) {
@@ -3063,7 +3082,7 @@ function modePrompt(mode) {
     // 品牌档案摘要：外部 CLI 没借到 brand_kit_* 工具，所以块里给的是档案文件路径（viaTool: false）
     try { const bb = brandKit.safePromptBlock({ history: extra.history || [], lang: extra.lang, cwd: getWorkspaceDir(), viaTool: false }); if (bb) parts.push(bb.trim()); } catch {}
     if (extra.lang) parts.push(langBlock(extra.lang));
-    parts.push(engineSkillsBlock(bridged));
+    parts.push(extra.skillPrompt);
     // 读文件范围：工作区里别的对话的产出、资料库都可以读；写只写本次工作目录
     let root = ""; try { root = getWorkspaceDir(); } catch {}
     if (root && root !== cwd) parts.push(`除了本次工作目录，${root} 下是用户在 OpenWorkBuddy 里所有对话的产出和资料，需要引用时可以读；但新文件只写在本次工作目录里。`);
@@ -3199,6 +3218,17 @@ function modePrompt(mode) {
     // 放在一切事件之前：server.js 在事件上存盘，第一次存下去的就已经是配好对的历史。
     // 只补结果、不重放：断在写文件/跑命令/生成媒体上的，重放等于替用户再做一遍、再扣一次钱
     const danglingCalls = closeDanglingCalls(history);
+    const takeInterjections = () => {
+      if (!getInterject || stopSignal?.aborted) return [];
+      const received = [];
+      for (const note of getInterject()) {
+        const text = typeof note === "string" ? note : note.text;
+        received.push(text);
+        history.push({ role: "user", content: askGate.INTERJECT_HEAD + text });
+        emit({ type: "interject", text, ...(typeof note === "string" ? {} : { interjectId: note.id }), depth });
+      }
+      return received;
+    };
     const resumeNote = depth === 0 ? resumeNotice(danglingCalls) : "";
     // ── 执行追踪 ─────────────────────────────────────────────────────────
     // 顶层任务开一条 trace，这一趟里每次模型调用、每个工具都挂在它底下；专家子任务收到的是
@@ -3265,7 +3295,7 @@ function modePrompt(mode) {
           // 一个本机 CLI 就是几百 MB 的常驻进程：跟截图渲染一样按重活排
           const out = await governor.heavy("engine", { signal: stopSignal, emit, label: "本机引擎" }, () => runViaEngine({
             backend: picked.backend, opts: picked.opts,
-            history, emit, mode, deadline, stopSignal, baseDir, engineSession, engineImport, user, projectContext, projectName, lang, sessionId, sec, taskLabel, traceNode: sp,
+            history, emit, mode, deadline, stopSignal, baseDir, engineSession, engineImport, user, projectContext, projectName, lang, sessionId, sec, taskLabel, traceNode: sp, takeInterjections,
           }));
           sp.end({ output: out.finalText || "", usage: out.usage, metadata: { stopped: out.stopped || "", engine_session: out.sessionId || "" } });
           if (ownsTrace) tr.end({ output: out.finalText || "", usage: out.usage, metadata: { engine: picked.backend.id } });
@@ -3279,6 +3309,7 @@ function modePrompt(mode) {
         }
       }
     }
+    const beforeStart = takeInterjections();
     let L = llmOverride || llm; // 按对话选的模型：整棵任务树（含专家）都用它；中途换道后，之后委派的专家也跟着走新渠道
     if (!runToken) runToken = ++runSeq; // 专家子任务从父任务继承，同一任务树内不互相抢认领
     // 项目指令：用户在「项目」里写的背景/规范。不进提示词的话，那个输入框就是个摆设
@@ -3287,17 +3318,22 @@ function modePrompt(mode) {
     const brandBlock = brandKit.safePromptBlock({ history, runToken: brandRunPrefix + runToken, lang, cwd: (() => { try { return getWorkspaceDir(); } catch { return ""; } })() });
     // 记忆召回的线索：用户这次要的事（currentAsk）的前 500 字。记忆超预算时按它挑相关条目
     const memHint = currentAsk(history).slice(0, 500);
-    // system 分两段拼：稳定段在前（角色、工具规则、技能目录、语言、模式），易变段在后（记忆、项目块、
+    // system 分两段拼：稳定段在前（角色、工具规则、语言、模式），易变段在后（技能候选、记忆、项目块、
     // 媒体状态、时间）。以前是 `…提示词 + projBlock + langBlock(lang) + modePrompt(mode) + 媒体状态`，
     // 记忆和项目块夹在中间，换一句话问、换一个项目，后面的语言/模式连同前缀缓存一起作废。
     // stableSystem 的长度一路带给 L.chat（systemStableLen），Anthropic 通道在这里打缓存断点
     // 写代码那一档（命令行在项目里、桌面工程线）：调用方点名的 systemPrompt、专家子任务不走这条
     const coding = profile === "code" && depth === 0 && !systemPrompt;
+    const turnSkills = depth === 0 ? getSkills(user || "") : [];
     const rolePrompt = coding ? codeSystemPrompt(user, baseDir) : systemPrompt;
     const stableSystem = (rolePrompt || (await coordinatorSystemPrompt(user, memHint, baseDir))) + langBlock(lang) + (coding ? codeProfile.modeBlock(mode) : modePrompt(mode));
     const quoteFirst = canvasStore.canvasSessionOf(sessionId);
-    const system = stableSystem + (await volatileSystemBlock({ user, memHint, projBlock: projBlock + brandBlock, mediaReopened, projectName }))
-      + (coding ? await codeProfile.gitContext((args) => require("./tools").sandboxedGit(safeWorkspaceDir(baseDir), args, { sec: config.security, actor: user })) : "")
+    const [volatileSystem, gitContext] = await Promise.all([
+      volatileSystemBlock({ user, memHint, projBlock: projBlock + brandBlock, mediaReopened, projectName }),
+      coding ? codeProfile.gitContext((args) => require("./tools").sandboxedGit(safeWorkspaceDir(baseDir), args, { sec: config.security, actor: user })) : "",
+    ]);
+    const system = stableSystem + skillGate.catalogBlock(turnSkills, memHint)
+      + volatileSystem + gitContext
       + (quoteFirst ? canvasStore.canvasMediaPrompt(mediaModels.resolve(config)) : "");
     const systemStableLen = stableSystem.length;
     // 画布任务（s_canvas_ 会话）不摆生图 / 生视频 / 配音：那边先交清单、用户点「开跑」才生成。
@@ -3334,10 +3370,12 @@ function modePrompt(mode) {
           if (m) for (const n of m[1].split("、")) if (n.trim()) seen.push(n.trim());
         }
       }
-      for (const n of seen) {
-        const { skill, text } = loadSkillText(n, user || "");
-        if (!skill) continue;
-        loadedSkills.delete(n);
+      const namedNow = skillGate.named(memHint, turnSkills);
+      const available = new Set(turnSkills.map((s) => s.name));
+      const recent = [...new Set(seen.reverse())].filter((n) => available.has(n)).slice(0, skillGate.BLOCK_MAX).reverse();
+      // 新一轮显式切技能时，从点名项开始；普通续写仍可恢复最近的技能。
+      for (const n of namedNow ? [] : recent) {
+        const { text } = loadSkillText(n, user || "", turnSkills);
         loadedSkills.set(n, text);
       }
       // 开工之前那道闸：用户点了名就直接加载（一分钱不花）；没点名、开关开着，问判断模型一道单选
@@ -3346,14 +3384,15 @@ function modePrompt(mode) {
           on: !!(config.agent || {}).skill_gate,
           ready: jev.status(config).ready,
           message: memHint,
-          skills: getSkills(user || ""),
+          skills: turnSkills,
           loaded: loadedSkills.size,
           depth,
         });
         let pick = null;
         if (rt.route === "named") pick = { name: rt.name, why: "你点了名" };
         else if (rt.route === "judge") {
-          const skills = getSkills(user || "");
+          const matched = skillGate.relevant(turnSkills, memHint, skillGate.SKILL_MAX);
+          const skills = matched.length ? matched : turnSkills.slice(0, skillGate.SKILL_MAX);
           const out = await jev.askMetered(
             config,
             { state: skillGate.pickState({ message: memHint, skills }), questions: skillGate.pickQuestions(skills) },
@@ -3364,8 +3403,9 @@ function modePrompt(mode) {
           if (d) pick = { name: d.name, why: `判断模型挑的，确定度 ${systemOne.pct(d.sure)}` };
         }
         if (pick) {
-          const { skill, text } = loadSkillText(pick.name, user || "");
+          const { skill, text } = loadSkillText(pick.name, user || "", turnSkills);
           if (skill) {
+            loadedSkills.delete(pick.name);
             loadedSkills.set(pick.name, text);
             emit({ type: "status", text: `先照技能「${pick.name}」做（${pick.why}），已挂到系统提示词里`, depth });
           }
@@ -3394,6 +3434,7 @@ function modePrompt(mode) {
     // 这个会话里用户答过的、中途补充过的：从历史和压缩摘要那行【用户定过的】里捡回来，每一步钉在系统提示词里。
     // 整棵任务树共享这一份：专家子代理问到的答案，主代理也看得见
     if (depth === 0 && !stats.decided) stats.decided = askGate.answeredIn(history);
+    if (beforeStart.length) stats.decided = askGate.mergeDecided(stats.decided, beforeStart.map(said => ({ said })));
     // 同一棵任务树里已经按配方放宽过（上一层或前面的同事填的表）：这一趟的步数、时长也照放。
     // 截止时间不在这儿挪——委派方传进来的那个已经顺延过了
     if (depth > 0 && stats.limitRaise) {
@@ -3503,17 +3544,7 @@ function modePrompt(mode) {
       },
     });
 
-    // 长会话先压缩再开跑：只在顶层任务做（专家子任务的 history 是临时的，压不着）
     const ctxState = { lastCtxPct: -1 };
-    if (depth === 0) {
-      try { await compactHistory(history, { emit, stats, traceNode: tr, llm: L, skills: [...loadedSkills.keys()], onTrim, sessionId }); }
-      catch (e) { console.warn("[agent] 上下文压缩失败，本次跳过:", e.message); }
-      // 压完再播：让界面上那根条直接落到压缩后的真实位置，而不是先闪一下旧数字
-      emitContext(history, emit, ctxState, L);
-    }
-    // 基线在后台线程走（跟上面的压缩并行），第一步工具动手之前必须已经落定
-    await filesOut.ready;
-
     // 自动续跑：撞「最大步数/最大运行时间」后自动开下一轮接着干（仅顶层任务；手动停止、模型挂死不续跑）。
     // 外层 for(;;) 只负责续跑判定，内层步循环保持原缩进不动。
     const autoRounds = depth === 0 ? Math.min(20, Math.max(0, Number(config.agent.auto_continue_rounds) || 0)) : 0;
@@ -3547,24 +3578,10 @@ function modePrompt(mode) {
         return "";
       }
     };
-    let roundsUsed = 0;
-    for (;;) {
-    for (let step = 0; step < maxSteps; step++) {
-      if (stopSignal && stopSignal.aborted) {
-        stopNote = "已手动停止";
-        break;
-      }
-      // 插队消息：在两次模型调用之间的安全间隙注入（工具结果已闭合，不会写坏 tool_calls 序列）
-      if (getInterject) {
-        for (const m of getInterject()) {
-          history.push({ role: "user", content: askGate.INTERJECT_HEAD + m });
-          stats.decided = askGate.mergeDecided(stats.decided, [{ said: m }]);
-          emit({ type: "interject", text: m, depth });
-        }
-      }
+    const modelStopNote = () => {
+      if (stopSignal?.aborted) return "已手动停止";
       if (Date.now() >= deadline) {
-        stopNote = `已达最大运行时间（${Math.round(runtimeMs / 60000)} 分钟）`;
-        break;
+        return `已达最大运行时间（${Math.round(runtimeMs / 60000)} 分钟）`;
       }
       // token 预算护栏：步数和时间都挡不住「小步快跑」式烧钱，按用量再设一道闸（0 = 不限）。
       // stats 整棵任务树共享，专家子代理花的也算；到 80% 先提醒一次，超了强制收尾且不自动续跑
@@ -3572,27 +3589,45 @@ function modePrompt(mode) {
       if (tokBudget) {
         const used = stats.prompt + stats.completion;
         if (used >= tokBudget) {
-          stopNote = `已达 token 预算（已用 ${used.toLocaleString()}，预算 ${tokBudget.toLocaleString()}）`;
-          break;
+          return `已达 token 预算（已用 ${used.toLocaleString()}，预算 ${tokBudget.toLocaleString()}）`;
         }
         if (!stats.budgetWarned && used >= tokBudget * 0.8) {
           stats.budgetWarned = true;
           emit({ type: "status", text: `token 用量已到预算的 ${Math.round((used / tokBudget) * 100)}%（${used.toLocaleString()} / ${tokBudget.toLocaleString()}），超出后任务会强制收尾`, depth });
         }
       }
+      return "";
+    };
+    const mergeInterjections = () => {
+      const received = takeInterjections();
+      if (received.length) stats.decided = askGate.mergeDecided(stats.decided, received.map(said => ({ said })));
+    };
+    let roundsUsed = 0;
+    for (;;) {
+    for (let step = 0; step < maxSteps; step++) {
+      stopNote = modelStopNote();
+      if (stopNote) break;
+      // 插话只在工具结果已经配齐时注入。
+      mergeInterjections();
       emit({ type: "step_start", step: step + 1, depth });
 
       // 超阈值时先试裁剪可重取的工具结果，空间仍不够才把老步骤浓缩成摘要。
       // 摘要失败或留得太多时，trimHistory 兜底，避免下一次请求撞上模型窗口上限。
       try { await compactHistory(history, { emit, stats, traceNode: tr, llm: L, skills: [...loadedSkills.keys()], onTrim, sessionId }); }
       catch (e) { console.warn("[agent] 任务中压缩失败，本步跳过:", e.message); }
-      const trimmed = trimHistory(history, ctxBudget(L)); // 按这一步真正要发的那条渠道的窗口算（换过道就按新渠道）
+      stopNote = modelStopNote();
+      if (stopNote) break;
+      mergeInterjections(); // 压缩期间收到的补充赶上同一次模型请求。
+      // 裁剪和用量条共用一次字数统计，窗口按这一步真正要发的渠道算。
+      const budget = ctxBudget(L);
+      const used = historyChars(history);
+      const trimmed = trimHistory(history, budget, CTX_RECENT_TOOL_GROUPS, used);
       if (trimmed) {
         console.warn(`[agent] 上下文超预算，已截断历史工具输出 ${trimmed} 字符（depth=${depth} step=${step + 1}）`);
         // 丢了东西就明说，别让用户以为模型一直看得见全部原文
         onTrim(trimmed);
       }
-      if (depth === 0) emitContext(history, emit, ctxState, L);
+      if (depth === 0) emitContext(used - trimmed, budget, emit, ctxState);
 
       // 模型调用超时按「卡壳」判定，不是总时长硬顶：写大文件时全部输出走工具参数流，
       // 界面上一个字都看不到，按总时长掐会误杀正常的长生成。只要还有数据块在流（正文/思考/工具参数），
@@ -3602,6 +3637,7 @@ function modePrompt(mode) {
       const stallCtl = new AbortController();
       let stallTimer = setTimeout(() => stallCtl.abort(), stallMs);
       let lastData = Date.now();
+      let firstAt = 0; // 第一个上游数据块，包括正文、思考和工具参数。
       const onActivity = () => {
         lastData = Date.now();
         clearTimeout(stallTimer);
@@ -3611,8 +3647,9 @@ function modePrompt(mode) {
       // 模型迟迟不吐字时界面完全静止，用户分不清「在想」和「挂了」——超过一分钟就报安静了多久
       const heartbeat = setInterval(() => {
         const quiet = Math.round((Date.now() - lastData) / 1000);
-        if (quiet >= 60) emit({ type: "status", text: `模型已 ${quiet} 秒没有输出，仍在等待（连续 ${Math.round(stallMs / 1000)} 秒无输出将判定挂起并停止）`, depth });
-      }, 30000);
+        if (!firstAt && quiet >= 10) emit({ type: "status", text: `等待模型开始响应 · ${quiet} 秒`, depth });
+        else if (quiet >= 60) emit({ type: "status", text: `模型已 ${quiet} 秒没有输出，仍在等待（连续 ${Math.round(stallMs / 1000)} 秒无输出将判定挂起并停止）`, depth });
+      }, 10000);
       // 卡壳 / 总时长到点 / 手动停止，哪个先到都掐。自己管计时器和监听、这一步结束就摘（见 stepSignal）
       const stepSig = stepSignal([stallCtl.signal, stopSignal], Math.max(10000, deadline - Date.now()));
       const signal = stepSig.signal;
@@ -3628,7 +3665,6 @@ function modePrompt(mode) {
       });
       let result;
       const callAt = Date.now();
-      let firstAt = 0; // 第一个 token 回来的时刻。纯调工具、会思考的模型没有正文，所以看流上任何活动，不只看 text
       try {
         result = await L.chat({
           system: sys,
@@ -4015,6 +4051,8 @@ function modePrompt(mode) {
       const genMax = Math.max(1, Math.min(4, Math.round(+config.agent.gen_parallel_max) || GEN_PARALLEL_MAX));
       let toolResults = [];
       try {
+        // 模型可以和后台快照同时跑，工具执行前要等快照完成，才能正确归属新文件。
+        await filesOut.ready;
         for (const g of groups) {
           if (g.length > 1) {
             emit({ type: "parallel", count: g.length, kind: g._kind, depth });
@@ -4416,7 +4454,10 @@ function toolHeadline(name, input) {
     case "send_email":
       // 「发邮件 张三 · 本周周报」——收件人和主题得同时在这一行里，光写个主题看不出发给谁了
       obj = tailText([mailer.parseAddrs(i.to).join("、"), i.subject || ""].filter(Boolean).join(" · "), 46); break;
-    case "use_skill": case "save_skill":
+    case "use_skill":
+      if (!i.name && i.query) { obj = "搜索 " + tailText(String(i.query), 40); break; }
+      obj = String(i.name || ""); break;
+    case "save_skill":
       obj = String(i.name || ""); break;
     case "install_skill":
       // 「装技能 owner/repo」：链接前面那串 https://github.com/ 对人没信息量

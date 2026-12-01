@@ -82,14 +82,24 @@ async function setup({ mcp = false } = {}) {
   const ws = path.join(home, "ws");
   fs.mkdirSync(ws);
   const bodies = [];
+  const authHeaders = [];
   let hold = null; // 让模型「想」多久：设成一个 Promise，回话前先等它
   let reply = null; // 这一轮回什么：(请求体) => message；不设就一句「做完了。」
+  let statusOverride = 0;
   const llm = http.createServer((req, res) => {
     let raw = "";
     req.on("data", (c) => (raw += c));
     req.on("end", async () => {
       bodies.push(raw);
+      authHeaders.push(req.headers.authorization);
       if (hold) await hold;
+      if (statusOverride) {
+        const status = statusOverride;
+        statusOverride = 0;
+        res.writeHead(status, status === 307 ? { Location: "/unexpected" } : { "Content-Type": "text/html" });
+        res.end(req.headers.authorization || "");
+        return;
+      }
       let body = {};
       try { body = JSON.parse(raw); } catch {}
       const message = reply ? reply(body) : { role: "assistant", content: "做完了。" };
@@ -117,9 +127,10 @@ async function setup({ mcp = false } = {}) {
   const sessDir = path.join(home, "data", "sessions");
   fs.mkdirSync(sessDir, { recursive: true });
   return {
-    home, ws, bodies, sessDir,
+    home, ws, bodies, authHeaders, sessDir,
     setHold(p) { hold = p; },
     setReply(fn) { reply = fn; },
+    setStatus(status) { statusOverride = status; },
     /** 起一趟 cli.js。stdin：ignore（不接）/ open（开着不关）/ 字符串（写完就关）/ { later, ms }（隔 ms 毫秒才写）。
      *  onSpawn(kid)：进程起来之后测试要对它做点什么（发信号、趁它跑着改文件）
      *  pre：探针之后、cli.js 之前再 --require 的文件（反向对照用） */
@@ -185,6 +196,17 @@ async function run() {
       const before = env.bodies.length;
       const r = await env.run(["--no-mcp"], { stdin: "只有管道里的任务QQ" });
       ok(r.code === 0 && env.bodies.slice(before).some((b) => b.includes("只有管道里的任务QQ")), "反向对照：没给任务时管道就是任务", r.err.slice(-300));
+    }
+    {
+      const before = env.bodies.length;
+      const direct = await env.run(["run", "--no-stdin", "-q", "--no-mcp", "单发脚本"], { stdin: "open" });
+      const piped = await env.run(["run", "--no-mcp"], { stdin: "管道任务".repeat(50000) + "保留边界之外" });
+      const empty = await env.run(["run", "--no-mcp"]);
+      ok(direct.code === 0 && direct.out === "做完了。\n" && !direct.err, "run --no-stdin 跳过开放的 stdin，stdout 只有答案", direct.err);
+      ok(piped.code === 0 && env.bodies.slice(before).some((body) =>
+        body.includes("这里只截了前 200000 个") && !body.includes("保留边界之外")), "run 从管道接任务，保留原有截断提示", piped.err.slice(-300));
+      ok(empty.code === 2 && empty.out === "" && /没有收到任务/.test(empty.err) && env.bodies.length === before + 2,
+        "run 没有任务时直接报参数错误，不调用模型", empty.err);
     }
 
     console.log("\n— ② 点名的会话不存在 —");
@@ -253,6 +275,45 @@ async function run() {
       ok(r.files.includes(real(mod("cli-args"))), `  └ 探针生效：${flag} 按文件记下了 cli.js 加载的 cli-args`, r.files.filter((f) => !f.includes("node_modules")));
       const heavy = heavyOf(r);
       ok(!heavy.length, `★${flag} 不加载 agent / express 这些大件★`, heavy);
+    }
+    {
+      const home = path.join(env.home, "never-initialized");
+      const opts = { env: { OPENWORKBUDDY_HOME: home } };
+      const r = await env.run(["paths", "config"], opts);
+      const all = await env.run(["paths", "--json", "-C", "另一个 目录"], opts);
+      const bad = await env.run(["paths", "typo"], opts);
+      ok(r.code === 0 && r.out === path.join(home, "config.json") + "\n" && !r.err && !fs.existsSync(home),
+        "paths 在没有配置时只返回路径，不创建数据目录", r.err);
+      ok(!heavyOf(r).length, "paths 不装载模型或 agent", heavyOf(r));
+      ok(all.code === 0 && JSON.parse(all.out).workspace === path.join(real(env.ws), "另一个 目录"),
+        "paths --json 的工作目录服从 -C", all.out);
+      ok(bad.code === 2 && !bad.out && /paths/.test(bad.err), "paths 的未知名称只输出用法", bad.err);
+    }
+    {
+      const home = path.join(env.home, "offline-history");
+      const dir = path.join(home, "data", "sessions");
+      fs.mkdirSync(dir, { recursive: true });
+      seedSession(dir, "cli_newer", 1500000000, "较新会话");
+      seedSession(dir, "s_old", 1400000000, "较旧会话");
+      const file = path.join(dir, "s_old.json");
+      const old = readSess(file);
+      old.transcript[0].text = "待核对的销售数据 FixtureXYZ";
+      fs.writeFileSync(file + ".bak", JSON.stringify(old));
+      fs.writeFileSync(file, "{invalid");
+      fs.utimesSync(file, 1400000000, 1400000000);
+      const options = { env: { OPENWORKBUDDY_HOME: home } };
+      const listed = await env.run(["sessions", "1", "--json"], options);
+      const found = await env.run(["--list", "1", "--search", "fixturexyz", "--json"], options);
+      const complete = await env.run(["completion", "bash"], options);
+      const invalid = await env.run(["sessions", "0"], options);
+      ok(listed.code === 0 && jsonLines(listed.out).map(row => row.id).join() === "cli_newer" &&
+        found.code === 0 && jsonLines(found.out).map(row => row.id).join() === "s_old" && !found.out.includes("FixtureXYZ"),
+      "未初始化模型也可搜索会话，先匹配再按条数截断，输出只含会话概况", found.err);
+      ok(fs.readFileSync(file, "utf8") === "{invalid" && !fs.existsSync(path.join(home, "config.json")),
+        "搜索时可以读取备份，正本和配置均保持原状");
+      ok(complete.code === 0 && !heavyOf(complete).length && !heavyOf(listed).length && !heavyOf(found).length,
+        "sessions、搜索、补全均不加载模型或 agent", [heavyOf(complete), heavyOf(listed), heavyOf(found)]);
+      ok(invalid.code === 2 && /正整数/.test(invalid.err) && !heavyOf(invalid).length, "错误条数立即返回用法", invalid.err);
     }
     {
       // 反向对照：大件不是 cli.js 直接 require 的、而是别处的模块换了个写法间接拉进来的，也得认出来。
@@ -388,6 +449,99 @@ async function run() {
       const r4 = await env.run(["-C", env.ws, "x", "--no-mcp", "--allow", "npm test && rm -rf ."]);
       ok(r4.code === 2 && /拆开/.test(r4.err) && env.bodies.length === b3, "  └ 带 && 的规则永远比不中：当场说", r4.err.slice(-300));
       env.setReply(null);
+    }
+
+    console.log("\n— 按项目列出和续接会话 —");
+    {
+      const configFile = path.join(env.home, "config.json");
+      fs.writeFileSync(configFile, JSON.stringify({
+        ...readSess(configFile),
+        projects: [{ name: "周报", dir: env.ws }, { name: "另一项目", dir: env.home }],
+      }));
+      const now = Math.floor(Date.now() / 1000) + 120;
+      const add = (id, mtime, title, project) => {
+        seedSession(env.sessDir, id, mtime, title);
+        const file = path.join(env.sessDir, id + ".json");
+        fs.writeFileSync(file, JSON.stringify({ ...readSess(file), project }));
+        fs.utimesSync(file, mtime, mtime);
+      };
+      add("s_project_weekly", now - 1, "该接的桌面会话", "周报");
+      add("cli_project_other", now, "更晚的另一项目", "另一项目");
+      const before = env.bodies.length;
+      const listed = await env.run(["sessions", "1", "--project", "周报", "--json"]);
+      const missing = await env.run(["resume", "--project", "未知项目", "续接"]);
+      const wrong = await env.run(["resume", "cli_project_other", "--project", "周报", "续接"]);
+      ok(listed.code === 0 && jsonLines(listed.out).map(r => r.id).join() === "s_project_weekly",
+        "先按项目筛选，再取最近一条", listed.out);
+      ok(missing.code === 2 && wrong.code === 2 && env.bodies.length === before,
+        "不存在的项目与归属不符的会话直接返回参数错误", [missing.err, wrong.err]);
+      const resumed = await env.run(["resume", "--project", "周报", "续接", "--no-mcp"]);
+      ok(resumed.code === 0 && env.bodies.slice(before).some(body => body.includes("该接的桌面会话")) &&
+        !env.bodies.slice(before).some(body => body.includes("更晚的另一项目")), "续接使用该项目最近的桌面会话", resumed.err);
+    }
+
+    console.log("\n— CLI 模型选择 —");
+    {
+      const file = path.join(env.home, "config.json");
+      const original = fs.readFileSync(file, "utf8");
+      const config = JSON.parse(original);
+      const row = config.models[0];
+      config.providers = [
+        { id: "first", name: "首选渠道", kind: "custom", base_url: row.base_url, api_key: "fresh-first-fixture" },
+        { id: "second", name: "备用渠道", kind: "custom", base_url: row.base_url, api_key: "fresh-second-fixture" },
+      ];
+      config.models = [{ ...row, channel: "first" }, { ...row, name: "备用模型", channel: "second" }];
+      const saved = JSON.stringify(config);
+      fs.writeFileSync(file, saved);
+      try {
+        const before = env.bodies.length;
+        const listed = await env.run(["models", "--json"]);
+        const ambiguous = await env.run(["run", "--model", row.model, "--no-stdin", "测试"]);
+        const empty = await env.run(["run", "--model=", "--no-stdin", "测试"]);
+        const inventory = JSON.parse(listed.out);
+        ok(listed.code === 0 && inventory.models.length === 2 && inventory.models[0].current &&
+          inventory.models[1].channel === "备用渠道" && !listed.out.includes("fixture") && !listed.out.includes(row.base_url) &&
+          !listed.err && !heavyOf(listed).length, "models 离线列出模型、渠道和默认项，不输出 Key 或接口地址");
+        ok(ambiguous.code === 2 && /首选渠道/.test(ambiguous.err) && /备用渠道/.test(ambiguous.err) &&
+          empty.code === 2 && env.bodies.length === before, "重复型号与空选择直接拒绝，零模型请求");
+        const answered = await env.run(["run", "-m", "备用模型", "--no-stdin", "--no-mcp", "测试"]);
+        ok(answered.code === 0 && env.authHeaders[before] === "Bearer fresh-second-fixture" &&
+          fs.readFileSync(file, "utf8") === saved, "-m 按名称选中渠道并使用最新 Key，配置原样保留", answered.err);
+
+        const probe = ["models", "test", "备用模型", "--json"];
+        const probeStart = env.bodies.length;
+        const sessions = fs.readdirSync(env.sessDir).sort().join("\n");
+        const tested = await env.run(probe, { stdin: "never-send-this-fixture" });
+        const probeBody = JSON.parse(env.bodies[probeStart] || "{}");
+        ok(tested.code === 0 && JSON.parse(tested.out).ok && !tested.err &&
+          Object.keys(probeBody).sort().join(",") === "max_tokens,messages,model,stream" &&
+          JSON.stringify(probeBody.messages) === JSON.stringify([{ role: "user", content: "ping" }]) &&
+          env.authHeaders[probeStart] === "Bearer fresh-second-fixture" &&
+          env.bodies.length === probeStart + 1 && fs.readdirSync(env.sessDir).sort().join("\n") === sessions &&
+          !heavyOf(tested).some(x => x === "agent" || x === "mcp"),
+        "models test 只发送固定 ping，跳过 stdin、工具与会话", tested.err);
+        for (const [status, code] of [[401, "authentication"], [402, "billing"], [403, "forbidden"],
+          [404, "not_found"], [429, "rate_limited"], [307, "redirect"], [200, "unexpected_response"]]) {
+          const count = env.bodies.length;
+          env.setStatus(status);
+          const failed = await env.run(probe);
+          const result = JSON.parse(failed.out);
+          ok(failed.code === 1 && result.status === status && result.code === code && !result.ok &&
+            !failed.out.includes("fresh-second-fixture") && !failed.err && env.bodies.length === count + 1,
+          `HTTP ${status} 返回安全诊断，单次请求且不显示上游回显`);
+        }
+        const rejectStart = env.bodies.length;
+        const rejectedTest = await env.run(["models", "test", row.model]);
+        ok(rejectedTest.code === 2 && env.bodies.length === rejectStart && /匹配多个模型/.test(rejectedTest.err),
+          "连通性测试也必须明确指定渠道", rejectedTest.err);
+        config.providers.pop();
+        fs.writeFileSync(file, JSON.stringify(config));
+        const orphaned = await env.run(probe);
+        ok(orphaned.code === 1 && JSON.parse(orphaned.out).code === "invalid_channel" && env.bodies.length === rejectStart,
+          "渠道已删除时不拿条目上的旧凭据继续测试", orphaned.err);
+      } finally {
+        fs.writeFileSync(file, original);
+      }
     }
   } finally {
     env.close();

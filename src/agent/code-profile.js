@@ -80,10 +80,13 @@ async function gitContext(run) {
   };
   const branch = await git(["rev-parse", "--abbrev-ref", "HEAD"]);
   if (branch === null) return "";
-  const lines = ((await git(["status", "--short", "--ignore-submodules=all"])) || "").split("\n").filter(Boolean);
+  const [status, log] = await Promise.all([
+    git(["status", "--short", "--ignore-submodules=all"]),
+    git(["log", "-3", "--format=%h %s"]),
+  ]);
+  const lines = (status || "").split("\n").filter(Boolean);
   const shown = lines.slice(0, 20).join("\n");
   const more = lines.length > 20 ? `\n…还有 ${lines.length - 20} 个改动` : "";
-  const log = (await git(["log", "-3", "--format=%h %s"])) || "";
   return `\n\n## 当前 git 状态（开工时的快照）\n- 分支：${branch}\n${shown ? "- 未提交：\n" + shown + more + "\n" : "- 工作区干净\n"}${log ? "- 最近提交：\n" + log : ""}`;
 }
 

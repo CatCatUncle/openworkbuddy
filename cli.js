@@ -43,6 +43,203 @@ const words = parsed.words;
 if (opts.help) { console.log(cliArgs.helpText()); process.exit(0); }
 if (opts.version) { console.log(`OpenWorkBuddy ${require("./package.json").version}`); process.exit(0); }
 
+if (!parsed.problems.length && parsed.subcommand === "models") {
+  const testing = words[1] === "test";
+  if (opts.model !== null || (testing ? words.length !== 3 || !words[2].trim() : words.length !== 1)) {
+    process.stderr.write("用法：openworkbuddy models [--json] 或 openworkbuddy models test <模型名称> [--json]\n");
+    process.exit(2);
+  }
+  const { readFileSync } = require("fs");
+  const { dataPath } = require("./src/platform/paths");
+  const { configuredModels, modelRows } = require("./src/cli/repl-commands");
+  let saved;
+  try {
+    saved = JSON.parse(readFileSync(dataPath("config.json"), "utf8"));
+    if (!saved || typeof saved !== "object" || Array.isArray(saved)) throw new Error();
+  } catch (e) {
+    process.stderr.write(e.code === "ENOENT" ? "还没有模型配置。请到设置 → 模型添加渠道。\n" :
+      "模型配置无法读取。用 openworkbuddy paths config 查看配置位置。\n");
+    process.exit(1);
+  }
+  if (testing) {
+    const { selectConfiguredModel } = require("./src/cli/repl-commands");
+    const { row, error } = selectConfiguredModel(saved, words[2]);
+    if (error) { process.stderr.write(error + "\n"); process.exit(2); }
+    const modern = Array.isArray(saved.models) && saved.models.length;
+    const entry = modern ? { ...saved.models.find((m) => m?.name === row.key) } :
+      { ...saved[saved.provider], provider: saved.provider };
+    const { applyChannel } = require("./src/core/model/chat-models");
+    const { mediaCapOf } = require("./src/core/model/media-models");
+    const channel = entry.channel && (Array.isArray(saved.providers) ? saved.providers : []).find((p) => p?.id === entry.channel);
+    function report(result) {
+      if (opts.json) console.log(JSON.stringify({ name: row.key, model: row.sub, channel: row.tail, ...result }));
+      else {
+        const status = result.status ? ` · HTTP ${result.status}` : "";
+        process[result.ok ? "stdout" : "stderr"].write(`${row.key}（${row.tail}）${status} · ${result.message}\n`);
+      }
+      process.exitCode = result.ok ? 0 : 1;
+    }
+    if (channel) applyChannel(entry, channel);
+    const usesDefaultEndpoint = channel && (channel.kind === entry.provider ||
+      (channel.kind === "openai" && entry.provider === "openai-responses"));
+    if (entry.channel && (!channel || (!entry.base_url && !usesDefaultEndpoint))) {
+      report({ ok: false, code: "invalid_channel", status: 0, ms: 0, message: "渠道不存在或接口地址为空，请到设置 → 模型检查。" });
+    } else if (!row.sub.trim() || mediaCapOf(row.sub)) {
+      report({ ok: false, code: "invalid_model", status: 0, ms: 0, message: "请指定已配置的对话模型。" });
+    } else {
+      const { testChatConnection } = require("./src/core/model/llm");
+      void testChatConnection(entry).then(report);
+    }
+    return;
+  }
+  const engine = String(saved.agent?.engine || "").trim() || "builtin";
+  const models = modelRows({ models: configuredModels(saved), engine, activeModel: saved.active_model })
+    .map((row) => ({ name: row.key, model: row.sub, channel: row.tail, current: row.current }));
+  if (opts.json) console.log(JSON.stringify({ engine, models }));
+  else {
+    process.stdout.write(`执行引擎：${engine}\n`);
+    for (const row of models) {
+      process.stdout.write(`${row.current ? ">" : " "} ${row.name}\t${row.model}\t${row.channel}\n`);
+    }
+    if (!models.length) process.stdout.write("还没有模型。请到设置 → 模型添加。\n");
+  }
+  process.exit(0);
+}
+
+// 查位置常常是为了排查启动失败。直接计算路径，避开配置和 agent 初始化。
+if (!parsed.problems.length && parsed.subcommand === "paths") {
+  const { dataPath, appPath } = require("./src/platform/paths");
+  const { resolve } = require("path");
+  const paths = {
+    workspace: cliArgs.startupWorkspace(opts.workspace),
+    home: dataPath(),
+    config: dataPath("config.json"),
+    sessions: dataPath("data", "sessions"),
+    logs: resolve(process.env.OPENWORKBUDDY_LOG_DIR || dataPath("logs")),
+    app: appPath(),
+  };
+  const selector = words[1];
+  if (words.length > 2 || (selector !== undefined && !Object.hasOwn(paths, selector))) {
+    process.stderr.write(`用法：openworkbuddy paths [${cliArgs.PATH_NAMES.join("|")}] [--json]\n`);
+    process.exit(2);
+  }
+  const result = selector ? paths[selector] : paths;
+  if (opts.json) console.log(JSON.stringify(result));
+  else if (selector) console.log(result);
+  else console.log(Object.entries(paths).map(([key, value]) => `${key}\t${value}`).join("\n"));
+  process.exit(0);
+}
+
+if (!parsed.problems.length && parsed.subcommand === "run" &&
+    (opts.list || (words.slice(1).every((word) => !word.trim()) && (!opts.readStdin || process.stdin.isTTY)))) {
+  process.stderr.write('用法：openworkbuddy run "任务" 或 openworkbuddy run < 任务.txt\n');
+  process.exit(2);
+}
+
+// ---------- 输出通道 ----------
+// 着色只在「那一头真的是终端」时才加：answer 判 stdout，progress 判 stderr。
+// 两个可能一个是 tty 一个被重定向，共用一个 isTTY 会往管道里塞转义序列。
+// NO_COLOR 是一条外部约定（no-color.org）：设了它，任何程序都不该再往输出里加颜色。
+// 谁在用它——盲人用的屏幕阅读器、把终端输出转成纯文本的记录工具、以及一切分不清
+// 「\x1b[33m」和正文的下游。之前这儿只看 isTTY：设了 NO_COLOR 的人照样一脸转义序列。
+// FORCE_COLOR 是反过来那条（CI 里没有 tty，但日志面板认颜色），顺手一起认了。
+const noColorEnv = !!(process.env.NO_COLOR || "");
+const forceColor = !!(process.env.FORCE_COLOR || "") && process.env.FORCE_COLOR !== "0";
+const ttyErr = !noColorEnv && (!!process.stderr.isTTY || forceColor);
+const dim = (s) => (ttyErr ? `\x1b[2m${s}\x1b[0m` : s);
+const yellow = (s) => (ttyErr ? `\x1b[33m${s}\x1b[0m` : s);
+const red = (s) => (ttyErr ? `\x1b[31m${s}\x1b[0m` : s);
+const green = (s) => (ttyErr ? `\x1b[32m${s}\x1b[0m` : s);
+
+// ---------- 参数写错了 ----------
+if (parsed.problems.length) {
+  // 退出码 2 单独留给「参数写错了」：脚本里能跟「任务失败」分开处理，
+  // 也免得 `openworkbuddy --qiet ... && 下一步` 在打错字的时候照样往下走
+  process.stderr.write(red(cliArgs.problemText(parsed.problems)));
+  process.stderr.write(dim("openworkbuddy --help 看全部用法。\n"));
+  process.exit(2);
+}
+
+// 列会话不启动任务。即使模型配置不可用，也能在终端找到旧记录。
+function printSessions(dir, count) {
+  const { listSessions } = require("./src/cli/cli-sessions");
+  let rows;
+  try {
+    rows = listSessions(dir, count, { project: opts.project || "", search: opts.search || "" });
+  } catch {
+    process.stderr.write(red("无法读取会话目录，请用 openworkbuddy paths sessions 确认位置和权限。\n"));
+    process.exitCode = 1;
+    return;
+  }
+  if (opts.json) {
+    for (const r of rows) {
+      process.stdout.write(JSON.stringify({ id: r.id, mtime: new Date(r.mtime).toISOString(), title: r.title, turns: r.turns,
+        from: r.id.startsWith("cli_") ? "cli" : "desktop", engine: r.engine || null }) + "\n");
+    }
+    return;
+  }
+  if (!rows.length) {
+    const empty = opts.search ? "没有匹配的会话" : opts.project ? `项目「${opts.project}」还没有会话` : "还没有任何会话";
+    process.stdout.write(`（${empty}）\n`);
+    return;
+  }
+  for (const r of rows) {
+    const d = new Date(r.mtime), q = (n) => String(n).padStart(2, "0");
+    const when = `${d.getFullYear()}-${q(d.getMonth() + 1)}-${q(d.getDate())} ${q(d.getHours())}:${q(d.getMinutes())}`;
+    process.stdout.write(`${r.id}  ${when}  ${r.from}  ${String(r.turns).padStart(3)} 轮  ${r.title}${r.engine ? dim("  [" + r.engine + "]") : ""}\n`);
+  }
+  process.stdout.write(dim('\n续接：openworkbuddy resume <id> "接着做…"；不给 id 就接最近动过的那个（桌面开的也能接）\n'));
+}
+
+if (parsed.subcommand === "sessions" || (!parsed.subcommand && opts.list)) {
+  const { dataPath } = require("./src/platform/paths");
+  const count = words[1] === undefined ? opts.list || 10 : Number(words[1]);
+  if (words.length > 2 || !Number.isSafeInteger(count) || count <= 0 || (words[1] !== undefined && !/^\d+$/.test(words[1]))) {
+    process.stderr.write(red("用法：openworkbuddy sessions [正整数] [--search <关键词>] [--project <项目名>] [--json]\n"));
+    process.exit(2);
+  }
+  if (opts.project) {
+    const { readFileSync } = require("fs");
+    let stored;
+    try { stored = JSON.parse(readFileSync(dataPath("config.json"), "utf8")); } catch {
+      process.stderr.write(red("无法读取项目配置。可去掉 --project 查看全部会话。\n"));
+      process.exit(1);
+    }
+    if (!Array.isArray(stored?.projects) || !stored.projects.some((p) => p?.name === opts.project)) {
+      process.stderr.write(red(`找不到项目「${opts.project}」，请使用桌面端已创建的项目名称。\n`));
+      process.exit(2);
+    }
+  }
+  printSessions(dataPath("data", "sessions"), count);
+  return;
+}
+
+// ---------- openworkbuddy completion：把 Tab 补全脚本打到 stdout ----------
+// 排在读配置前面，跟 doctor 同理：装完就该能生成，不该要求先跑过一次把 config.json 造出来。
+// 脚本本身长在 cli-args.js 的同一张表上，改一行选项，三种 shell 的补全同时就有了。
+if (parsed.subcommand === "completion") {
+  const path = require("path");
+  const { dataPath } = require("./src/platform/paths");
+  const shell = String(words[1] || "").trim() || path.basename(String(process.env.SHELL || "")) || "bash";
+  const ok = ["bash", "zsh", "fish"];
+  if (!ok.includes(shell)) {
+    process.stderr.write(red(`不认识这个 shell：${shell}。可选：${ok.join(" / ")}\n`));
+    process.exit(2);
+  }
+  let engineIds = [];
+  try { engineIds = require("./src/engines").list().map((b) => b.id); } catch {}
+  process.stdout.write(cliArgs.completionScript(shell, { sessionsDir: dataPath("data", "sessions"), engines: engineIds }));
+  // 装法写在 stderr：这样 `openworkbuddy completion zsh > _wb` 拿到的是干净的脚本，说明照样看得见
+  const how = {
+    bash: "openworkbuddy completion bash > ~/.openworkbuddy-completion.bash\n然后在 ~/.bashrc 里加一行：source ~/.openworkbuddy-completion.bash",
+    zsh: "openworkbuddy completion zsh > ~/.zsh/completions/_openworkbuddy\n确认 ~/.zshrc 里有：fpath=(~/.zsh/completions $fpath) 和 autoload -Uz compinit && compinit",
+    fish: "openworkbuddy completion fish > ~/.config/fish/completions/openworkbuddy.fish\n新开一个窗口就生效",
+  }[shell];
+  if (!process.stdout.isTTY) process.stderr.write(dim(how + "\n"));
+  else process.stderr.write(dim("\n上面这段要存成文件才起作用：\n" + how + "\n"));
+  return;
+}
+
 // --json 的 stdout 只许有事件流。依赖里零星的 console.log（MCP 连上了、某处调试行）
 // 一律改走 stderr，不然 `| jq` 读到半行中文就整条管道炸了；-q 下这些杂讯也一起闭嘴。
 {
@@ -69,7 +266,6 @@ const { McpManager } = require("./src/agent/mcp");
 const { createAgentRuntime } = require("./src/agent/agent");
 const lanes = require("./src/core/config/lanes"); // 终端里起的任务归「工程」线；续跑 id 按引擎分开记
 const callout = require("./src/util/callout"); // 正文里的提示条：终端没有图标，换成文字标签
-const sessSearch = require("./src/core/memory/session-search"); // /resume 的搜索和 --list 的摘要都要它——必须在 listCliSessions 之前
 const mdTty = require("./src/cli/md-tty"); // 正文里的 Markdown：终端里渲染出来，别让 **加粗** 糊在脸上
 const attach = require("./src/cli/cli-attach"); // 带进来的文件/图片：拖进来的路径、@ 补全、剪贴板
 const modes = require("./src/core/config/modes"); // 执行模式的唯一真源；界面和这儿必须是同一份
@@ -85,20 +281,6 @@ const { cols } = require("./src/util/text-width"); // 中文占两列：原地�
 const account = require("./src/domains/account/account");
 const store = require("./src/platform/store");
 
-// ---------- 输出通道 ----------
-// 着色只在「那一头真的是终端」时才加：answer 判 stdout，progress 判 stderr。
-// 两个可能一个是 tty 一个被重定向，共用一个 isTTY 会往管道里塞转义序列。
-// NO_COLOR 是一条外部约定（no-color.org）：设了它，任何程序都不该再往输出里加颜色。
-// 谁在用它——盲人用的屏幕阅读器、把终端输出转成纯文本的记录工具、以及一切分不清
-// 「\x1b[33m」和正文的下游。之前这儿只看 isTTY：设了 NO_COLOR 的人照样一脸转义序列。
-// FORCE_COLOR 是反过来那条（CI 里没有 tty，但日志面板认颜色），顺手一起认了。
-const noColorEnv = !!(process.env.NO_COLOR || "");
-const forceColor = !!(process.env.FORCE_COLOR || "") && process.env.FORCE_COLOR !== "0";
-const ttyErr = !noColorEnv && (!!process.stderr.isTTY || forceColor);
-const dim = (s) => (ttyErr ? `\x1b[2m${s}\x1b[0m` : s);
-const yellow = (s) => (ttyErr ? `\x1b[33m${s}\x1b[0m` : s);
-const red = (s) => (ttyErr ? `\x1b[31m${s}\x1b[0m` : s);
-const green = (s) => (ttyErr ? `\x1b[32m${s}\x1b[0m` : s);
 /** 改文件那几步的 diff：超过 30 行截掉——终端里要的是一眼看清动了哪儿，全文去看文件 */
 function paintDiff(text, max = 30) {
   const lines = String(text || "").split("\n");
@@ -282,49 +464,15 @@ const newMdRenderer = () => (renderMd
   ? mdTty.createRenderer({ width: process.stdout.columns || 80, color: !noColorEnv })
   : null);
 
-// ---------- 参数写错了 ----------
-if (parsed.problems.length) {
-  // 退出码 2 单独留给「参数写错了」：脚本里能跟「任务失败」分开处理，
-  // 也免得 `openworkbuddy --qiet ... && 下一步` 在打错字的时候照样往下走
-  process.stderr.write(red(cliArgs.problemText(parsed.problems)));
-  process.stderr.write(dim("openworkbuddy --help 看全部用法。\n"));
-  process.exit(2);
-}
-
 // 子命令。动词式的写法（openworkbuddy resume / openworkbuddy sessions / openworkbuddy engines）是给人记的，
 // 老的 --session / --list / -c 一个都没动，脚本不用改。
 let sub = "";
-if (cliArgs.SUBS.some((x) => x.name === words[0])) {
+if (parsed.subcommand) {
   sub = words.shift();
   // 会话 id 有固定前缀（cli_ 是命令行开的，s_ 是桌面开的），认得出就当 id，认不出就当任务描述
   if (sub === "resume" && words[0] && /^(cli_|s_)/.test(words[0])) opts.session = words.shift();
-  if (sub === "sessions") opts.list = Number(words[0]) > 0 ? Number(words.shift()) : opts.list || 10;
 }
 let oneShot = words.join(" ").trim();
-
-// ---------- openworkbuddy completion：把 Tab 补全脚本打到 stdout ----------
-// 排在读配置前面，跟 doctor 同理：装完就该能生成，不该要求先跑过一次把 config.json 造出来。
-// 脚本本身长在 cli-args.js 的同一张表上，改一行选项，三种 shell 的补全同时就有了。
-if (sub === "completion") {
-  const shell = String(words[0] || "").trim() || path.basename(String(process.env.SHELL || "")) || "bash";
-  const ok = ["bash", "zsh", "fish"];
-  if (!ok.includes(shell)) {
-    process.stderr.write(red(`不认识这个 shell：${shell}。可选：${ok.join(" / ")}\n`));
-    process.exit(2);
-  }
-  let engineIds = [];
-  try { engineIds = require("./src/engines").list().map((b) => b.id); } catch {}
-  process.stdout.write(cliArgs.completionScript(shell, { sessionsDir: dataPath("data", "sessions"), engines: engineIds }));
-  // 装法写在 stderr：这样 `openworkbuddy completion zsh > _wb` 拿到的是干净的脚本，说明照样看得见
-  const how = {
-    bash: "openworkbuddy completion bash > ~/.openworkbuddy-completion.bash\n然后在 ~/.bashrc 里加一行：source ~/.openworkbuddy-completion.bash",
-    zsh: "openworkbuddy completion zsh > ~/.zsh/completions/_openworkbuddy\n确认 ~/.zshrc 里有：fpath=(~/.zsh/completions $fpath) 和 autoload -Uz compinit && compinit",
-    fish: "openworkbuddy completion fish > ~/.config/fish/completions/openworkbuddy.fish\n新开一个窗口就生效",
-  }[shell];
-  if (!process.stdout.isTTY) process.stderr.write(dim(how + "\n"));
-  else process.stderr.write(dim("\n上面这段要存成文件才起作用：\n" + how + "\n"));
-  process.exit(0);
-}
 
 // ---------- 配置与运行时（与 server.js 同源） ----------
 const CONFIG_PATH = dataPath("config.json");
@@ -336,6 +484,11 @@ if (!fs.existsSync(CONFIG_PATH) && sub !== "doctor") {
   process.exit(1);
 }
 const config = store.readJson(CONFIG_PATH, {});
+if (opts.project && (opts.list || sub === "resume" || opts.cont || opts.session) &&
+    !(config.projects || []).some((p) => p && p.name === opts.project)) {
+  process.stderr.write(red(`找不到项目「${opts.project}」，请使用桌面端已创建的项目名称。\n`));
+  process.exit(2);
+}
 // 跟网页服务一样先把安全中心的默认策略补齐：config.json 里常常根本没有 security 这一段，
 // 不补的话 gateway 是 undefined → 闸门当成关着，删除保护、黑名单、高危拦截全都不生效。
 // 只补内存里这份，不回写文件
@@ -376,15 +529,11 @@ for (const s of opts.allow || []) {
 }
 // ---------- --model：这一次用哪个模型 ----------
 // 跟 --perm 一样只改内存。认 models 里的名字，也认型号 id；认不出来就停，绝不退回默认那条去花钱
-if (opts.model) {
-  const want = String(opts.model).trim();
-  const ms = config.models || [];
-  const hit = ms.find((m) => m.name === want) || ms.filter((m) => m.model === want)[0];
-  if (!hit) {
-    process.stderr.write(red(`配置里没有叫「${want}」的模型。有这些：${ms.map((m) => m.name).join(" / ") || "（一个都没配）"}\n`));
-    process.exit(2);
-  }
-  config.active_model = hit.name;
+if (opts.model !== null) {
+  const { selectConfiguredModel } = require("./src/cli/repl-commands");
+  const { row, error } = selectConfiguredModel(config, opts.model);
+  if (error) { process.stderr.write(red(error + "\n")); process.exit(2); }
+  config.active_model = row.key;
   config.agent = config.agent || {};
   const eng = String(config.agent.engine || "builtin").trim() || "builtin";
   if (eng !== "builtin") {
@@ -689,6 +838,14 @@ let inPlaceRoot = opts.workspace ? getWorkspaceDir() : "";
 // 活的壳子，不是一次性造好的客户端：/model 换模型时整棵任务树（含委派出去的专家）都得跟着
 // 走新的那条，而 agent.js 在建 runtime 的时候就把这个引用拿在手里了。里层随时能换掉，
 // 外面那个引用一直有效——否则换完模型还是老的那条在跑，人在终端里看不出来
+if (Array.isArray(config.providers) && Array.isArray(config.models)) {
+  const { applyChannel } = require("./src/core/model/chat-models");
+  for (const model of config.models) {
+    if (!model?.channel) continue;
+    const channel = config.providers.find((p) => p?.id === model.channel);
+    if (channel) applyChannel(model, channel);
+  }
+}
 let llmImpl = createLLM(config);
 const llm = {
   get provider() { return llmImpl.provider; },
@@ -743,40 +900,9 @@ function printGoalCard(goal) {
 
 
 // ---------- 会话持久化（与 server.js 同一目录同一结构） ----------
+const { listSessions } = require("./src/cli/cli-sessions");
 const SESS_DIR = dataPath("data", "sessions");
 const sessFileOf = (id) => path.join(SESS_DIR, String(id).replace(/[^\w-]/g, "_") + ".json");
-/**
- * 列最近的会话，新的在前。
- *
- * 默认把桌面端的会话一起列出来 —— 桌面和命令行写的本来就是同一批文件
- * （data/sessions/<id>.json，同一套字段），只列 cli_ 开头那半边，等于人为把
- * 「早上在桌面开了个头，下午想在终端接着做」这条路堵死。
- * @param {number} n
- * @param {boolean} [cliOnly] 只看命令行自己开的（-c 续接时用，免得接到桌面那边正开着的会话）
- */
-function listCliSessions(n, cliOnly = false) {
-  let names = [];
-  try { names = fs.readdirSync(SESS_DIR).filter((f) => f.endsWith(".json")); } catch { return []; }
-  if (cliOnly) names = names.filter((f) => f.startsWith("cli_"));
-  // 先按改动时间排、截到 n 条，再读内容：几百条会话、每条几百 KB 时，全读一遍再截要多等半秒多，
-  // 而 -c / resume 只要最新那一条
-  return names
-    .map((f) => {
-      const p = path.join(SESS_DIR, f);
-      let mtime = 0; try { mtime = fs.statSync(p).mtimeMs; } catch {}
-      return { f, p, mtime };
-    })
-    .sort((a, b) => b.mtime - a.mtime)
-    .slice(0, n)
-    .map(({ f, p, mtime }) => {
-      const j = store.readJson(p, {}) || {};
-      // 轮数按「问了几次」算：transcript 里一问一答是两条，直接数长度会把一次问答报成 2 轮
-      const turns = (j.transcript || []).filter((t) => t && t.type === "user").length;
-      const id = f.replace(/\.json$/, "");
-      // body 只喂给搜索，不上屏：截短一点，选单最多十二条，没必要为搜索读进几万字
-      return { id, mtime, title: j.title || "", turns, from: id.startsWith("cli_") ? "命令行" : "桌面", engine: j.engine || "", body: sessSearch.digestOf(j, 1200) };
-    });
-}
 /** 新会话 id：带到秒 + 三位随机。
  *  以前是 `cli_YYYYMMDD`，同一天的每条命令共用一个文件，而 runTask 会把助手回复和工具结果
  *  就地追加进 history —— 于是「单发任务」其实拖着当天所有前一条任务的完整上下文，
@@ -790,12 +916,16 @@ function newSessionId() {
 // openworkbuddy resume 不给 id = 接最近动过的那个，不管它是在桌面开的还是命令行开的。
 // 这是"丝滑切换"的落点：桌面上做到一半，终端里 openworkbuddy resume 就能接着往下走。
 if (sub === "resume" && !opts.session) {
-  const last = listCliSessions(1)[0];
-  if (!last) { process.stderr.write(red("没有可续接的会话。先跑一次 openworkbuddy \"任务\" 或在桌面端聊一句。\n")); process.exit(1); }
+  const last = listSessions(SESS_DIR, 1, { project: opts.project || "" })[0];
+  if (!last) {
+    process.stderr.write(red(opts.project ? `项目「${opts.project}」没有可续接的会话。\n`
+      : "没有可续接的会话。先跑一次 openworkbuddy \"任务\" 或在桌面端聊一句。\n"));
+    process.exit(1);
+  }
   opts.session = last.id;
   prog(dim(`（续接 ${last.from}会话 ${last.id}：${last.title || "无标题"}）\n`));
 }
-const lastCli = opts.cont && !opts.session ? listCliSessions(1, true)[0] : null;
+const lastCli = opts.cont && !opts.session ? listSessions(SESS_DIR, 1, { cliOnly: true, project: opts.project || "" })[0] : null;
 if (opts.cont && !opts.session && !lastCli) prog(dim("（没有可续接的命令行会话，开一个新的）\n"));
 let sessionId = opts.session || (lastCli && lastCli.id) || newSessionId();
 let sessFile = sessFileOf(sessionId);
@@ -803,7 +933,7 @@ let sessFile = sessFileOf(sessionId);
 // 退出码还是 0。REPL 里 /resume 早就这么拒了，两条入口说法得一样
 if (opts.session && !fs.existsSync(sessFile)) {
   const want = String(opts.session);
-  const near = listCliSessions(50).filter((r) => r.id.startsWith(want.slice(0, Math.max(4, want.length - 4)))).slice(0, 3);
+  const near = listSessions(SESS_DIR, 50, { project: opts.project || "" }).filter((r) => r.id.startsWith(want.slice(0, Math.max(4, want.length - 4)))).slice(0, 3);
   process.stderr.write(red(`没有这个会话：${want}\n`));
   process.stderr.write(dim(near.length
     ? `是不是这个：\n${near.map((r) => `  ${r.id}  ${r.title || "无标题"}`).join("\n")}\n`
@@ -812,6 +942,10 @@ if (opts.session && !fs.existsSync(sessFile)) {
 }
 // 跟网页端是同一批文件，写法也得一样：原子改名 + .bak，坏了先回退别直接覆盖
 let sess = store.readJson(sessFile, { history: [], transcript: [], title: "" });
+if (opts.session && opts.project && sess.project !== opts.project && ((sess.history || []).length || (sess.transcript || []).length)) {
+  process.stderr.write(red(`会话「${sessionId}」不属于项目「${opts.project}」。可用 sessions --project 查看该项目的会话。\n`));
+  process.exit(2);
+}
 // 手里这份是什么时候从盘上拿的。网页、手机、另一个终端都会写同一个文件：
 // 以前一直拿着开跑时读进来的副本，存盘整份盖回去，人家中间写进去的那几轮就被抹掉了
 const sessStatOf = (f) => { try { const st = fs.statSync(f); return st.mtimeMs + ":" + st.size; } catch { return ""; } };
@@ -1332,7 +1466,7 @@ let askCtx = null;
 /** 正在跑的那趟活儿的实时句柄（手机那一屏就是读它写的文件） @type {any} */
 let liveNow = null;
 /** 有人能回答吗：stdin 得是终端，且不是在给脚本喂 NDJSON。管道进来的内容早读完了，那头没人 */
-const somebodyHome = () => !!process.stdin.isTTY && !opts.json;
+const somebodyHome = () => sub !== "run" && !!process.stdin.isTTY && !opts.json;
 /** 按键归谁：↑↓ 单子摆着的时候整场归它，REPL 的 readline 一个键都收不到 @type {null | ((ch: string, key: any) => void)} */
 let keyGrab = null;
 /** 交互模式那个按键拦截点装上了没有（readline 内部 _ttyWrite 拿不到就是没装） */
@@ -2036,25 +2170,32 @@ async function runOnceIn(runtime, text, mode, interactive, shown) {
 }
 
 /**
- * 管道进来的内容。没接管道（stdin 是终端）就返回空串，绝不阻塞等输入。
+ * 管道进来的内容。没接管道（stdin 是终端）就直接返回空结果。
  * 命令行里已经给了任务时，stdin 多半是调用方顺手开着没关的管道（编排器、ssh、agent 的 Bash 工具默认都这样）：
  * 一直不来字也一直不关。以前就一直等下去，一个字不打。现在 3 秒没来第一个字就不等了；来了字就照旧读到头
  */
 const STDIN_FIRST_BYTE_MS = 3000;
+const STDIN_MAX = 200000; // 只保留会实际送进任务的部分，管道再长也不占满内存
 function readStdin(hasTask) {
-  if (process.stdin.isTTY) return Promise.resolve("");
+  if (!opts.readStdin || process.stdin.isTTY) return Promise.resolve({ text: "", length: 0, hasContent: false });
   return new Promise((resolve) => {
-    let buf = "", got = false, done = false;
-    const onData = (d) => { got = true; buf += d; };
+    let text = "", length = 0, hasContent = false, done = false;
+    const onData = (chunk) => {
+      length += chunk.length;
+      if (!hasContent) hasContent = /\S/u.test(chunk);
+      if (text.length < STDIN_MAX) text += chunk.slice(0, STDIN_MAX - text.length);
+    };
     const finish = () => {
       if (done) return;
       done = true;
       clearTimeout(timer);
       process.stdin.removeListener("data", onData);
-      resolve(buf);
+      process.stdin.removeListener("end", finish);
+      process.stdin.removeListener("error", finish);
+      resolve({ text, length, hasContent });
     };
     const timer = hasTask ? setTimeout(() => {
-      if (got) return;
+      if (length) return;
       process.stdin.pause(); // 不再读，也不拖着进程不让退
       prog(dim("· 标准输入开着但 3 秒没有内容，不等了\n"));
       finish();
@@ -2065,7 +2206,6 @@ function readStdin(hasTask) {
     process.stdin.on("error", finish);
   });
 }
-const STDIN_MAX = 200000; // 再多就不是「材料」是「数据集」了，该让 agent 自己去读文件
 
 // ---------- 带进来的文件 ----------
 // （原话里用的是改名前的旧命令名）。
@@ -2150,27 +2290,7 @@ function splitFiles(text) {
     process.exit(0);
   }
 
-  if (opts.list) {
-    const rows = listCliSessions(opts.list);
-    if (opts.json) {
-      // 挑一条再 resume 的脚本要的是 id，不是去拆那张表
-      for (const r of rows) {
-        process.stdout.write(JSON.stringify({ id: r.id, mtime: new Date(r.mtime).toISOString(), title: r.title, turns: r.turns,
-          from: r.id.startsWith("cli_") ? "cli" : "desktop", engine: r.engine || null }) + "\n");
-      }
-      process.exit(0);
-    }
-    if (!rows.length) { process.stdout.write("（还没有任何会话）\n"); process.exit(0); }
-    for (const r of rows) {
-      // 本地时间。toISOString() 给的是 UTC，跟会话 id 里那串本地时间戳差一个时区，
-      // 同一个会话在 id 上写着 17:36、在列表里显示 09:36，照时间挑会挑错。
-      const d = new Date(r.mtime), q = (n) => String(n).padStart(2, "0");
-      const when = `${d.getFullYear()}-${q(d.getMonth() + 1)}-${q(d.getDate())} ${q(d.getHours())}:${q(d.getMinutes())}`;
-      process.stdout.write(`${r.id}  ${when}  ${r.from}  ${String(r.turns).padStart(3)} 轮  ${r.title}${r.engine ? dim("  [" + r.engine + "]") : ""}\n`);
-    }
-    process.stdout.write(dim(`\n续接：openworkbuddy resume <id> "接着做…"；不给 id 就接最近动过的那个（桌面开的也能接）\n`));
-    process.exit(0);
-  }
+  if (opts.list) { printSessions(SESS_DIR, opts.list); return; }
 
   // 带进来的文件。这一步必须排在读管道**前面**：`cat 报错.log | openworkbuddy "这什么意思"` 里
   // 提到的路径是材料不是附件，扫一遍会把人家日志里随口提到的文件都搬进工作目录
@@ -2279,13 +2399,17 @@ function splitFiles(text) {
 
   // 管道：有任务描述时当附加材料，没有时管道内容本身就是任务（openworkbuddy < 任务.txt）
   const piped = await readStdin(!!String(oneShot || "").trim());
-  if (piped.trim()) {
+  if (piped.hasContent) {
     const body = piped.length > STDIN_MAX
-      ? piped.slice(0, STDIN_MAX) + `\n…（标准输入共 ${piped.length} 字符，这里只截了前 ${STDIN_MAX} 个）`
-      : piped;
+      ? piped.text + `\n…（标准输入共 ${piped.length} 字符，这里只截了前 ${STDIN_MAX} 个）`
+      : piped.text;
     oneShot = oneShot
       ? `${oneShot}\n\n---\n以下是从标准输入读到的内容：\n\n${body}`
       : body.trim();
+  }
+  if (!oneShot && sub === "run") {
+    process.stderr.write("没有收到任务。请传入任务文字或从标准输入提供内容。\n");
+    process.exit(2);
   }
   // 先判「有没有话要问」，再往工作目录里搬东西：搬完才发现没话可问，人补一句重跑，
   // 工作目录里就多出一份 报告-2.md——同一个文件躺两遍，之后谁也说不清该看哪一个
@@ -3238,7 +3362,7 @@ function splitFiles(text) {
       // 光有 `openworkbuddy resume` 不够：那条是**开新进程**才用得上的写法。人已经坐在交互模式里，
       // 想翻回半小时前那段就得先 /exit 再重开——而一 exit，当前这段的上下文、带着还没发出去的文件、
       // 临时调过的 /mode /perm 全跟着没了。所以这儿干的是「原地换一条」，别的什么都不动。
-      const rows = repl.sessionRows(listCliSessions(repl.RESUME_MAX), { now: Date.now(), currentId: sessionId });
+      const rows = repl.sessionRows(listSessions(SESS_DIR, repl.RESUME_MAX, { project: opts.project || "", includeBody: true }), { now: Date.now(), currentId: sessionId });
       let r = repl.pickSessionRow(rows, v.arg);
       // 选单只列最近十二条，更早的照样接得上——只要他手里有 id。/new 和下面那句都会把
       // 「刚离开的那条」的 id 打出来，就是留给这一刻用的
@@ -3270,6 +3394,10 @@ function splitFiles(text) {
         prog(red(`${row.id} 这条读不出来（${f}），没给你接过去，当前这条一点没动\n`));
         return;
       }
+      if (opts.project && loaded.project !== opts.project) {
+        prog(yellow(`这条会话不属于项目「${opts.project}」。\n`));
+        return;
+      }
       const leaving = sessionId;
       sessionId = row.id;
       sessFile = f;
@@ -3291,25 +3419,24 @@ function splitFiles(text) {
     if (v.name === "session") { prog(dim(`${sessionId}\n${sessFile}\n`)); return; }
     if (v.name === "model") {
       const engMod = require("./src/engines");
-      const opt = (config.agent || {}).engine_options || {};
-      let det = [];
-      try { det = await engMod.detectAll(opt); } catch (e) { prog(yellow(`本机引擎探测不了（${e.message}），先只列模型\n`)); }
-      const byId = new Map(det.map((d) => [d.id, d]));
-      const provs = Array.isArray(config.providers) ? config.providers : [];
-      const rows = repl.modelRows({
-        engines: engMod.list().map((b) => ({
-          id: b.id, label: b.label,
-          installed: byId.has(b.id) ? byId.get(b.id).installed : false,
-          install: (byId.get(b.id) || b).install || "",
-        })),
-        models: (config.models || []).map((m) => ({
-          name: m.name, model: m.model,
-          channelName: (provs.find((p) => p.id === m.channel) || {}).name || "",
-        })),
+      const backends = engMod.list();
+      const selection = {
+        models: repl.configuredModels(config),
         engine: cfgEngine(),
         activeModel: config.active_model,
-      });
+      };
+      let rows = repl.modelRows({ ...selection, engines: backends });
       let r = repl.pickModelRow(rows, v.arg);
+      if (r.kind === "list" || (r.kind === "ok" && r.row.kind === "engine")) {
+        const opt = (config.agent || {}).engine_options || {};
+        try {
+          const byId = new Map((await engMod.detectAll(opt)).map((d) => [d.id, d]));
+          rows = repl.modelRows({ ...selection, engines: backends.map((b) => ({ ...b, ...byId.get(b.id) })) });
+          r = repl.pickModelRow(rows, v.arg);
+        } catch {
+          prog(yellow("本机引擎状态暂时无法探测，已配置的 API 模型仍可切换。\n"));
+        }
+      }
       if (r.kind === "list") {
         if (!pickerUsable()) { prog(repl.modelListText(rows)); return; }
         const picked = await chooseFrom(repl.modelPickerRows(rows), {
@@ -3321,10 +3448,14 @@ function splitFiles(text) {
       }
       if (r.kind === "none") { prog(yellow(`没认出「${r.arg}」——${r.why}。/model 不带参数看选单\n`)); return; }
       if (r.kind === "many") {
-        prog(yellow(`「${r.arg}」对得上好几条：${r.rows.map((x) => `${x.n} ${x.label}`).join("、")}。写序号或者写全一点\n`));
+        prog(yellow(`「${r.arg}」对得上好几条：${r.rows.map((x) => `${x.n} ${x.label}${x.tail ? `（${x.tail}）` : ""}`).join("、")}。写序号或者写全一点\n`));
         return;
       }
       const row = r.row;
+      if (row.kind === "model" && rows.filter((candidate) => candidate.kind === "model" && candidate.key === row.key).length > 1) {
+        prog(red(`模型名称「${row.key}」重复，请先在设置 → 模型中改成不同名称。\n`));
+        return;
+      }
       if (row.current) { prog(dim(`本来用的就是 ${row.label}\n`)); return; }
       if (!row.ready) {
         // 不许静默降级：选了个没装的引擎，就当场说清楚，绝不偷偷退回内置去花 API 的钱

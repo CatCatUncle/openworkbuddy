@@ -27,11 +27,12 @@ const task = (log, name, ms = 30) => async () => { log.push("开始 " + name); a
   g.configure({ agent: { max_parallel_tasks: 2 } });
   {
     const log = [], notes = [];
-    const emit = (e) => notes.push(e.text);
+    const emit = (e) => notes.push(e);
     const rs = await Promise.all(["甲", "乙", "丙", "丁"].map((n) => g.admit({ emit }, task(log, n))));
     ok(rs.join() === "甲,乙,丙,丁", "★四个都跑完了★ 只排队不杀，结果一个不少");
     ok(log.indexOf("开始 丙") > log.indexOf("结束 甲") || log.indexOf("开始 丙") > log.indexOf("结束 乙"), "第三个等有人跑完才开始");
-    ok(notes.some((t) => /排在第 1 位/.test(t)) && notes.some((t) => /轮到了/.test(t)), "排队和轮到都告诉用户");
+    ok(notes.some((e) => /排在第 1 位/.test(e.text) && e.waiting === true) &&
+      notes.some((e) => /轮到了/.test(e.text) && e.waiting === false), "排队和获准启动的状态可供界面区分");
     ok(g.stats().tasks.running === 0 && g.stats().tasks.waiting === 0, "名额全还回来了");
   }
 
