@@ -2560,11 +2560,12 @@ function renderQueueBar() {
   const bar = document.getElementById("queue-bar");
   const sid = sessionId;
   const q = (sid && sessionQueues.get(sid)) || [];
-  if (!curBusy() && !q.length) { bar.classList.remove("show"); bar.innerHTML = ""; return; }
+  const busy = curBusy();
+  if (!busy && !q.length) { bar.classList.remove("show"); bar.innerHTML = ""; return; }
   bar.classList.add("show");
   // 说人话：讲清「现在怎么插话」「怎么停」「想并行怎么办」三件事，停止给一颗真按钮，别让用户去找 ◼ 在哪
   // 开关只在「真的在跑」时出现：闲着的时候这两个词没有意义，摆在那儿只会让人猜。
-  const sw = curBusy() ? `<span class="qb-sw" role="radiogroup" aria-label="任务在跑时，我发的消息怎么算">
+  const sw = busy ? `<span class="qb-sw" role="radiogroup" aria-label="任务在跑时，我发的消息怎么算">
       <button type="button" class="qb-o${busySendMode === "interject" ? " is-on" : ""}" data-m="interject"
         role="radio" aria-checked="${busySendMode === "interject"}"
         title="立刻插入当前任务，用于就地纠偏">${ic("zap")}插队</button>
@@ -2573,13 +2574,20 @@ function renderQueueBar() {
         title="等当前任务做完再按顺序开始">${ic("hourglass")}排队</button>
     </span>` : "";
   bar.innerHTML =
-    q.map((m, i) => `<span class="q-chip" title="${esc(queuedMessage(m))}">
-      <span class="qt">${ic("hourglass")}${esc(m.text.slice(0, 30))}</span>
-      <button type="button" class="qa" data-i="${i}" title="补充此排队任务"${m.editing ? " disabled" : ""}><span>补充</span>${m.notes?.length ? ` · ${m.notes.length}` : ""}</button>
-      <button type="button" class="qx" data-i="${i}" title="取消这条" aria-label="取消这条">${ic("x", "i-sm")}</button>
-    </span>`).join("") +
-    (curBusy() ? `<span class="qb-hint"><span>我正忙着这件事。下面打字按 Enter，这条${busySendMode === "queue" ? "排到队尾，等我做完再开始" : "我做完这一步就看"}。</span>${sw}<button type="button" class="qb-stop" title="停下当前任务（Esc）">${ic("square")}让我停下</button><span>想同时做别的，点左上「新建任务」。</span></span>` : "");
+    q.map((m, i) => {
+      const disabled = m.editing || m.sending ? " disabled" : "";
+      const sendLabel = m.sending ? "正在插队…" : "插入当前对话";
+      return `<span class="q-chip">
+        ${ic("message-circle")}
+        <span class="qt" title="${esc(queuedMessage(m))}" translate="no">${esc(m.text)}</span>
+        <button type="button" class="qa" data-i="${i}" title="补充此排队任务" aria-label="补充此排队任务"${disabled}>${ic("pencil", "i-sm")}${m.notes?.length || ""}</button>
+        <button type="button" class="qx" data-i="${i}" title="取消这条" aria-label="取消这条"${disabled}>${ic("trash-2", "i-sm")}</button>
+        ${busy || m.sending ? `<button type="button" class="qi" data-i="${i}" title="${sendLabel}" aria-label="${sendLabel}"${disabled}>${ic(m.sending ? "hourglass" : "arrow-up", "i-sm")}</button>` : ""}
+      </span>`;
+    }).join("") +
+    (busy ? `<span class="qb-hint"><span>我正忙着这件事。下面打字按 Enter，这条${busySendMode === "queue" ? "排到队尾，等我做完再开始" : "我做完这一步就看"}。</span>${sw}<button type="button" class="qb-stop" title="停下当前任务（Esc）">${ic("square")}让我停下</button><span>想同时做别的，点左上「新建任务」。</span></span>` : "");
   bar.querySelectorAll(".qa").forEach(b => b.onclick = () => supplementQueued(sid, q[+b.dataset.i]));
+  bar.querySelectorAll(".qi").forEach(b => b.onclick = () => interjectQueued(sid, q[+b.dataset.i]));
   bar.querySelectorAll(".qx").forEach(x => x.onclick = () => {
     q.splice(+x.dataset.i, 1);
     renderQueueBar();
@@ -2619,8 +2627,9 @@ function queuedMessage(item) {
   return [item.text, ...(item.notes || []).map(note => "【补充要求】\n" + note)].join("\n\n");
 }
 async function supplementQueued(sid, item) {
-  if (!item || item.editing) return;
+  if (!item || item.editing || item.sending) return;
   item.editing = true;
+  if (sid === sessionId) renderQueueBar();
   try {
     const note = await askText({
       title: "补充排队任务",
@@ -2639,15 +2648,31 @@ async function supplementQueued(sid, item) {
     drainQueue(sid);
   }
 }
+async function interjectQueued(sid, item) {
+  const q = sessionQueues.get(sid);
+  if (!item || item.editing || item.sending || !q?.includes(item)) return;
+  item.sending = true;
+  if (sid === sessionId) renderQueueBar();
+  try {
+    const sent = await interjectText(queuedMessage(item), sid, item.adopt, { requeue: false });
+    const index = q.indexOf(item);
+    if (sent && index !== -1) q.splice(index, 1);
+    if (!sent) toast("暂时插队失败，消息仍在队列中", "circle-x");
+  } finally {
+    item.sending = false;
+    if (sid === sessionId) renderQueueBar();
+    drainQueue(sid);
+  }
+}
 function drainQueue(sid) {
   const q = sessionQueues.get(sid);
-  if (!q || !q.length || q[0].editing || runningSessions.has(sid)) return;
+  if (!q || !q.length || q[0].editing || q[0].sending || runningSessions.has(sid)) return;
   const m = q.shift();
   if (sid === sessionId) renderQueueBar();
   runTurn(sid, queuedMessage(m), m.mode, false, undefined, false, m.adopt);
 }
 /** 把一条消息立即注入正在执行的任务；任务恰好刚结束就直接当新一轮跑，两头都不丢消息 */
-async function interjectText(text, sid = sessionId, adopt) {
+async function interjectText(text, sid = sessionId, adopt, { requeue = true } = {}) {
   const live = runningSessions.get(sid);
   const resp = await fetch("/api/chat/interject", {
     method: "POST",
@@ -2656,13 +2681,16 @@ async function interjectText(text, sid = sessionId, adopt) {
   }).catch(() => null);
   if (resp && resp.ok) {
     const { waiting, interjectId } = await resp.json().catch(() => ({}));
-    if (live && runningSessions.get(sid) === live && live.ui.markPendingInterject) live.ui.markPendingInterject(text, waiting, interjectId);
+    if (live && runningSessions.get(sid) === live && live.ui?.markPendingInterject) live.ui.markPendingInterject(text, waiting, interjectId);
     else toast(waiting ? "已收到，开始执行时会读取" : "收到，做完这一步就看你这句");
-  } else {
+    return true;
+  }
+  if (requeue) {
     qOf(sid).push({ text, mode: currentMode, adopt });
     if (sid === sessionId) renderQueueBar();
     drainQueue(sid);
   }
+  return false;
 }
 async function interject() {
   if (!sessionId) return;

@@ -283,6 +283,7 @@ The built-in Agent alternates model decisions and tool execution, with concurren
 
 ## What's new
 
+- **Dec 2** v0.21.2: Use the up arrow on a queued message to send it to the running task with its attachments and notes.
 - **Dec 1** v0.21.1: Start replies sooner, add follow-ups to running or queued tasks, load skills on demand, and list CLI sessions as JSON.
 - **Nov 30** v0.20.2: Honor model retry timing, skip unnecessary summaries, and show the first reply sooner.
 - **Nov 23** v0.20.1: Give editing and annotation distinct icons and fix missing files and inaccurate counts in This chat.

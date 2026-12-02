@@ -13264,7 +13264,8 @@ const COMPOSER_STUBS = [
   // 这里只要行为，不要存储——存储那一半由下面的 localStorage 往返那一节单独验
   "let busySendMode = 'interject';",
   "function setBusySendMode(m) { busySendMode = m === 'queue' ? 'queue' : 'interject'; }",
-  "async function interjectText(t) { CALLS.push('interject:' + t); }",
+  "let sendQueued;",
+  "async function interjectText(t, sid, adopt, opts) { if (sendQueued) return sendQueued(t, sid, adopt, opts); CALLS.push('interject:' + t); }",
   "const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');",
   "let HIST = 0; function renderHistory() { HIST++; }",
   "const CALLS = [];",
@@ -13422,6 +13423,39 @@ const COMPOSER_CHECKS = `
   finishNote(null);
   await Promise.resolve();
   ok("取消补充不改任务，也不重复发送", !next.editing && !next.notes && CALLS.length === beforeNotes + 1);
+  const jump = { text: "把这条提前", notes: ["还有这个要求"], adopt: uploads };
+  sessionQueues.set("s1", [next, jump]);
+  renderQueueBar();
+  let finishSend, sent, sends = 0;
+  sendQueued = (text, sid, adopt, opts) => {
+    sends++;
+    sent = { text, sid, adopt, opts };
+    return new Promise(resolve => { finishSend = resolve; });
+  };
+  const arrow = () => bar.querySelectorAll(".q-chip .qi")[1];
+  ok("排队卡片右侧有独立上箭头和可读标签", !!arrow().querySelector('use[href="#i-arrow-up"]') && arrow().getAttribute("aria-label") === "插入当前对话");
+  const firstClick = arrow().onclick();
+  arrow().click();
+  ok("请求期间禁用该行操作，连点只发一次，附件和补充要求都发给当前对话",
+    arrow().disabled && sends === 1 && sent.sid === "s1" && sent.adopt === uploads &&
+    sent.opts.requeue === false && sent.text === "把这条提前\\n\\n【补充要求】\\n还有这个要求");
+  finishSend(false);
+  await firstClick;
+  ok("插队失败保留原位置，可重试", qOf("s1")[0] === next && qOf("s1")[1] === jump && !arrow().disabled);
+  const secondClick = arrow().onclick();
+  finishSend(true);
+  await secondClick;
+  ok("插队成功只移除选中行，其余排队消息照常等待", qOf("s1").length === 1 && qOf("s1")[0] === next);
+  const headClick = bar.querySelector(".q-chip .qi").onclick();
+  const beforeFinish = CALLS.length;
+  runningSessions.delete("s1");
+  drainQueue("s1");
+  ok("正在插队的队首不会因当前任务结束而被重复取走", CALLS.length === beforeFinish && qOf("s1")[0] === next);
+  finishSend(false);
+  await headClick;
+  ok("当前任务已结束时，失败的插队仍按原模式继续排队执行", CALLS.length === beforeFinish + 1 &&
+    CALLS.at(-1).text === next.text && CALLS.at(-1).mode === next.mode && qOf("s1").length === 0);
+  sendQueued = null;
   runningSessions.delete("s1");
   sessionQueues.set("s1", []);
   renderQueueBar();
