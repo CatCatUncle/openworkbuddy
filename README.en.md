@@ -250,6 +250,8 @@ Assistant mode can also select local Codex, Claude Code, or a configured API mod
 
 `openworkbuddy` shares **one** set of config, skills, memory, connectors and sessions with the desktop app — start something in the terminal and you can watch it and chime in from your phone; stop halfway on the desktop and `openworkbuddy resume` picks it up.
 
+On Windows, use `*-win-setup.exe` and open the desktop app once. Then open a new PowerShell or Command Prompt window and run `openworkbuddy`. The installer bundles the CLI runtime.
+
 Inside a source folder it uses a lean coding profile and edits in place. The default display keeps one progress line, the final answer and files actually changed in the current turn. Use `/details` for tool output, `/usage` for token usage, and `/verbose on` for detailed activity. Say “open it” after creating a page to open the session's result with a local application, or use `/open 1` and `/open subdirectory/index.html`.
 
 ```bash
@@ -283,7 +285,7 @@ The built-in Agent alternates model decisions and tool execution, with concurren
 
 ## What's new
 
-- **Dec 4** v0.21.5: Allow unlimited task steps, resume Goal mode after run limits, and bundle a Windows console runtime for the CLI.
+- **Dec 4** v0.21.6: Allow unlimited task steps, resume Goal mode after run limits, and bundle a Windows console runtime for the CLI.
 - **Dec 2** v0.21.2: Use the up arrow on a queued message to send it to the running task with its attachments and notes.
 - **Dec 1** v0.21.1: Start replies sooner, add follow-ups to running or queued tasks, load skills on demand, and list CLI sessions as JSON.
 - **Nov 30** v0.20.2: Honor model retry timing, skip unnecessary summaries, and show the first reply sooner.

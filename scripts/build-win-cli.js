@@ -14,21 +14,21 @@ const checksums = {
   arm64: "c1856817f611738c77534efbff8a5a17990593eab24046bc8d2c23a77a160d13",
 };
 
-async function buildRuntime(arch, expectedChecksum) {
+function buildRuntime(arch, expectedChecksum) {
   const name = `node-${version}-win-${arch}`;
   const url = `https://nodejs.org/dist/${version}/${name}.zip`;
-  const response = await fetch(url, { signal: AbortSignal.timeout(120000) });
-  if (!response.ok) throw new Error(`Node.js download failed (${response.status}): ${url}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (createHash("sha256").update(bytes).digest("hex") !== expectedChecksum) {
-    throw new Error(`Node.js download checksum mismatch: ${url}`);
-  }
-
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "owb-win-runtime-"));
   try {
     const archive = path.join(temp, name + ".zip");
-    fs.writeFileSync(archive, bytes);
-    execFileSync(process.platform === "win32" ? "tar.exe" : "tar", ["-xf", archive, "-C", temp, `${name}/node.exe`, `${name}/LICENSE`]);
+    const windows = process.platform === "win32";
+    execFileSync(windows ? "curl.exe" : "curl", [
+      "--fail", "--silent", "--show-error", "--location", "--retry", "2",
+      "--connect-timeout", "20", "--max-time", "120", "--output", archive, url,
+    ], { stdio: "inherit", timeout: 360000 });
+    if (createHash("sha256").update(fs.readFileSync(archive)).digest("hex") !== expectedChecksum) {
+      throw new Error(`Node.js download checksum mismatch: ${url}`);
+    }
+    execFileSync(windows ? "tar.exe" : "tar", ["-xf", archive, "-C", temp, `${name}/node.exe`, `${name}/LICENSE`]);
     const dest = path.join(__dirname, "..", "native", "cli-runtime", arch);
     fs.mkdirSync(dest, { recursive: true });
     for (const filename of ["node.exe", "LICENSE"]) {
@@ -40,6 +40,4 @@ async function buildRuntime(arch, expectedChecksum) {
   }
 }
 
-(async () => {
-  for (const [arch, checksum] of Object.entries(checksums)) await buildRuntime(arch, checksum);
-})().catch(error => { console.error(error); process.exitCode = 1; });
+for (const [arch, checksum] of Object.entries(checksums)) buildRuntime(arch, checksum);
