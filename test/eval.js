@@ -240,8 +240,8 @@ console.log("\n【7】跑批器接线");
   ok(/uncovered/.test(runSrc) && /missing/.test(runSrc), "基线对比会点名「没参照的新题」和「基线里有但没跑的题」");
 
   const agentSrc = src(mod.rel("agent"));
-  ok(/maxSteps: maxStepsOverride/.test(agentSrc) && /maxStepsOverride \|\| config\.agent\.max_steps/.test(agentSrc),
-    "agent.runTask 认按次的步数上限，且不写就退回全局配置");
+  ok(/maxSteps: maxStepsOverride/.test(agentSrc) && /maxStepsOverride \?\? config\.agent\.max_steps/.test(agentSrc),
+    "agent.runTask 保留按次指定的步数（含 0），未指定才退回全局配置");
 }
 
 // ---- ⑧ 基线的覆盖面 ----
