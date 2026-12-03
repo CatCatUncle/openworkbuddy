@@ -11,7 +11,28 @@ const quote = value => "'" + String(value).replace(/'/g, "'\"'\"'") + "'";
 const batchQuote = value => String(value).replace(/%/g, "%%");
 
 function launcher({ platform, executable, cli, dataHome }) {
-  if (platform === "win32") return `@rem ${MARKER}\r\n@echo off\r\nsetlocal DisableDelayedExpansion\r\nfor /f "tokens=2 delims=:" %%C in ('chcp') do set "_owb_cli_cp=%%C"\r\nchcp 65001 >nul\r\nset "ELECTRON_RUN_AS_NODE=1"\r\nif not defined OPENWORKBUDDY_HOME set "OPENWORKBUDDY_HOME=${dataHome ? batchQuote(dataHome) : "%USERPROFILE%\\OpenWorkBuddy"}"\r\n"${batchQuote(executable)}" "${batchQuote(cli)}" %*\r\nset "_owb_cli_exit=%errorlevel%"\r\nif defined _owb_cli_cp chcp %_owb_cli_cp% >nul\r\nexit /b %_owb_cli_exit%\r\n`;
+  if (platform === "win32") {
+    const exe = batchQuote(executable), entry = batchQuote(cli);
+    return [
+      `@rem ${MARKER}`, "@echo off", "setlocal DisableDelayedExpansion",
+      `for /f "tokens=2 delims=:" %%C in ('chcp') do set "_owb_cli_cp=%%C"`,
+      "chcp 65001 >nul",
+      `if not exist "${exe}" goto missing`,
+      `if not exist "${entry}" goto missing`,
+      'set "ELECTRON_NO_ATTACH_CONSOLE="',
+      'set "ELECTRON_RUN_AS_NODE=1"',
+      `if not defined OPENWORKBUDDY_HOME set "OPENWORKBUDDY_HOME=${dataHome ? batchQuote(dataHome) : "%USERPROFILE%\\OpenWorkBuddy"}"`,
+      `"${exe}" "${entry}" %*`,
+      'set "_owb_cli_exit=%errorlevel%"',
+      "if defined _owb_cli_cp chcp %_owb_cli_cp% >nul",
+      "exit /b %_owb_cli_exit%",
+      ":missing",
+      ">&2 echo OpenWorkBuddy CLI: installation files not found. Open the installed desktop app once to re-register this command.",
+      "if defined _owb_cli_cp chcp %_owb_cli_cp% >nul",
+      "exit /b 1",
+      "",
+    ].join("\r\n");
+  }
   return `#!/bin/sh\n# ${MARKER}\nexport ELECTRON_RUN_AS_NODE=1\nif [ -z "\${OPENWORKBUDDY_HOME:-}" ]; then\n  export OPENWORKBUDDY_HOME=${dataHome ? quote(dataHome) : '"$HOME/OpenWorkBuddy"'}\nfi\nexec ${quote(executable)} ${quote(cli)} "$@"\n`;
 }
 
@@ -23,6 +44,9 @@ function run(file, args) {
 async function installCli({ appDir, dataHome, executable = process.execPath, platform = process.platform, home = os.homedir(), env = process.env, runCommand = run }) {
   if (env.OPENWORKBUDDY_INSTALL_CLI === "0") return { ok: false, reason: "disabled" };
   if (!["darwin", "win32"].includes(platform)) return { ok: false, reason: "unsupported" };
+  // The portable launcher extracts into a temporary directory. Its executable
+  // must not replace the registered command from a permanent installation.
+  if (platform === "win32" && env.PORTABLE_EXECUTABLE_FILE) return { ok: false, reason: "portable" };
   const cli = path.join(appDir, "cli.js");
   if (!fs.existsSync(cli) || !fs.existsSync(executable)) return { ok: false, reason: "missing-entry" };
   const bin = platform === "win32"

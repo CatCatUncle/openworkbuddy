@@ -37,6 +37,39 @@ function killTree(pid) {
   cp.spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", timeout: 30000 });
 }
 
+function checkCliPrompt(home) {
+  // Start cmd in a separate console. Redirect output only, so stdin remains
+  // attached to that console and the packaged CLI has to enter its REPL.
+  const script = path.join(home, "interactive.cmd");
+  fs.writeFileSync(script, [
+    "@echo off",
+    'call "%~dp0OpenWorkBuddy\\bin\\openworkbuddy.cmd" --no-mcp >"%~dp0interactive.log" 2>&1',
+    "exit /b %errorlevel%",
+    "",
+  ].join("\r\n"));
+  const ps = [
+    "$ErrorActionPreference = 'Stop'",
+    "$p = Start-Process -FilePath $env:ComSpec -ArgumentList '/d /c interactive.cmd' -WindowStyle Hidden -PassThru",
+    "try {",
+    "  $until = [DateTime]::UtcNow.AddSeconds(30)",
+    "  do {",
+    "    $out = if (Test-Path interactive.log) { Get-Content interactive.log -Raw }",
+    "    if ($out -match 'openworkbuddy>' -and -not $p.HasExited) { exit 0 }",
+    "    if ($p.HasExited) { throw ('CLI exited before the interactive prompt: ' + $out) }",
+    "    Start-Sleep -Milliseconds 200",
+    "  } while ([DateTime]::UtcNow -lt $until)",
+    "  throw ('CLI did not show the interactive prompt: ' + $out)",
+    "} finally {",
+    "  if (-not $p.HasExited) { & taskkill.exe /pid $p.Id /t /f | Out-Null }",
+    "}",
+  ].join("\n");
+  const r = cp.spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(ps, "utf16le").toString("base64")], {
+    cwd: home, env: { ...process.env, OPENWORKBUDDY_HOME: home }, windowsHide: true, encoding: "utf8", timeout: 60000,
+  });
+  if (r.status !== 0) throw new Error("安装版 CLI 交互启动失败：" + (r.stderr || r.error || r.stdout));
+  console.log("[冒烟] 安装版 CLI 在 Windows 控制台进入交互提示符");
+}
+
 /** 起一趟，等日志里出现成功那一行。返回 { ok, why, ms, log, out } */
 function boot(exe, label, timeoutMs) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "owb-smoke-"));
@@ -127,7 +160,7 @@ async function main() {
   const appDir = path.join(dir, "resources", "app");
   const cliHome = fs.mkdtempSync(path.join(os.tmpdir(), "owb-win-cli-"));
   try {
-    const { installCli } = require(path.join(appDir, "src", "desktop", "cli-install"));
+    const { installCli, launcher } = require(path.join(appDir, "src", "desktop", "cli-install"));
     const registered = await installCli({ appDir, executable: exe, home: cliHome,
       env: { ...process.env, OPENWORKBUDDY_INSTALL_CLI: "1", LOCALAPPDATA: cliHome }, runCommand: async () => {} });
     if (!registered.ok) throw new Error("CLI 注册失败：" + registered.reason);
@@ -136,6 +169,13 @@ async function main() {
     });
     if (result.status !== 0 || !String(result.stdout).includes("OpenWorkBuddy " + pkg.version)) throw new Error("安装版 CLI 启动失败：" + (result.stderr || result.error || result.stdout));
     console.log("[冒烟] 安装版 CLI 使用内置运行时启动成功");
+    const broken = path.join(cliHome, "stale.cmd");
+    fs.writeFileSync(broken, launcher({ platform: "win32", executable: path.join(cliHome, "missing.exe"), cli: path.join(appDir, "cli.js") }));
+    const stale = cp.spawnSync(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `call "${broken}"`], {
+      cwd: cliHome, windowsHide: true, windowsVerbatimArguments: true, encoding: "utf8", timeout: 30000,
+    });
+    if (stale.status !== 1 || !String(stale.stderr).includes("installation files not found")) throw new Error("失效的 Windows CLI 入口没有输出恢复办法");
+    checkCliPrompt(cliHome);
   } finally { fs.rmSync(cliHome, { recursive: true, force: true }); }
 
   let failed = false;

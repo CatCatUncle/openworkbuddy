@@ -283,6 +283,7 @@ The built-in Agent alternates model decisions and tool execution, with concurren
 
 ## What's new
 
+- **Dec 3** v0.21.3: Allow unlimited task steps, fix Goal mode resuming after a run limit, and repair the Windows CLI launcher.
 - **Dec 2** v0.21.2: Use the up arrow on a queued message to send it to the running task with its attachments and notes.
 - **Dec 1** v0.21.1: Start replies sooner, add follow-ups to running or queued tasks, load skills on demand, and list CLI sessions as JSON.
 - **Nov 30** v0.20.2: Honor model retry timing, skip unnecessary summaries, and show the first reply sooner.

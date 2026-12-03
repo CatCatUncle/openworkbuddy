@@ -1184,7 +1184,6 @@ try {
  */
 const decideForGoal = (args) => jev.askMetered(config, args, { meta: "目标验收" });
 const goalKit = require("./src/core/automation/goal").createGoalEngine({ workspaceDir: getWorkspaceDir, decide: decideForGoal });
-const GOAL_MAX_ROUNDS = goalKit.MAX_ROUNDS;
 
 /**
  * 把一次调用（或 agent 返回的一整轮）的用量并进本次任务的总账。
@@ -2524,6 +2523,9 @@ function savePersonalPrefs(user, personal) {
 app.post("/api/settings", (req, res) => {
   try {
     let b = req.body || {};
+    if (b.agent?.max_steps !== undefined && (!Number.isSafeInteger(b.agent.max_steps) || b.agent.max_steps < 0)) {
+      return res.status(400).json({ ok: false, error: "任务步数须为非负整数" });
+    }
     const norm = {}; // 媒体两张表规整时替用户改挂了哪几条，回给前端
     /**
      * 个人偏好分流。
@@ -2593,7 +2595,7 @@ app.post("/api/settings", (req, res) => {
     // 不动任何已经配好的东西——万一判断错了，用户自己关掉就全恢复。
     if (typeof b.intranet === "boolean") config.intranet = b.intranet;
     if (b.agent) {
-      if (b.agent.max_steps) config.agent.max_steps = Math.max(1, Math.min(100, +b.agent.max_steps));
+      if (b.agent.max_steps !== undefined) config.agent.max_steps = b.agent.max_steps;
       if (b.agent.tool_timeout_ms) config.agent.tool_timeout_ms = Math.max(5000, +b.agent.tool_timeout_ms);
       if (b.agent.max_runtime_ms) config.agent.max_runtime_ms = Math.max(60000, +b.agent.max_runtime_ms);
       if (b.agent.auto_continue_rounds !== undefined) config.agent.auto_continue_rounds = Math.max(0, Math.min(20, Math.round(+b.agent.auto_continue_rounds) || 0));
@@ -8654,8 +8656,13 @@ app.post("/api/chat", taskBillingScope, async (req, res) => {
     res.json({ accepted: true, sessionId, rid: runState.rid });
   }
   const recordRunEvent = recordingEmit(send, asstEvents, sessionId);
+  const goalFiles = new Set();
   const emitFn = (event) => {
     if (event.type === "status" && typeof event.waiting === "boolean") runState.waiting = event.waiting;
+    if (event.type === "files") {
+      for (const name of event.changed || []) goalFiles.add(name);
+      for (const name of event.gone || []) goalFiles.delete(name);
+    }
     recordRunEvent(event);
   };
   /**
@@ -8746,9 +8753,8 @@ app.post("/api/chat", taskBillingScope, async (req, res) => {
   let runFailed = null; // 整跑是否以异常收场（记进模型健康账本）
   if (global.__openworkbuddyPet) try { global.__openworkbuddyPet.setState("working", sess.title || String(message).slice(0, 40)); } catch {}
   try {
-    // 外层：目标轮（普通消息只走一轮；goal 模式没达标自动再跑，最多 GOAL_MAX_ROUNDS 轮）
-    let lastFinal = "";
-    let roundStopped = null; // 本目标轮里任务被强制收尾的原因（超时/上限/手停）；有它就不再自动开新轮
+    // 外层：普通消息只走一轮，Goal 继续执行未达标项。
+    let roundStopped = null;
     /**
      * 用户又开口了：把上一轮熔断的媒体渠道整个放开一次（media-health.js 第 4 条自愈路）。
      *
@@ -8762,8 +8768,10 @@ app.post("/api/chat", taskBillingScope, async (req, res) => {
      */
     let mediaReopened = [];
     try { mediaReopened = mediaHealth.reopen(); } catch {}
-    for (let goalRound = 0; ; goalRound++) {
+    let stagnantRounds = 0;
+    for (;;) {
       roundStopped = null;
+      let roundFinal = "";
       // 进行中的目标注入任务上下文：agent 每一轮都对着验收标准干活，不跑偏
       const goalCtx = goalKit.contextFor(sess.goal);
       // 内层：任务收尾瞬间可能还有没被 agent 循环消化的插队消息 → 追加为新一轮，直到清空
@@ -8781,7 +8789,8 @@ app.post("/api/chat", taskBillingScope, async (req, res) => {
           llmOverride: sessLLM,
           history: sess.history,
           emit: emitFn,
-          mode: modes.agentMode(mode), // goal 是套在 craft 外面的壳，agent 只认识 ask/plan/craft
+          mode: modes.agentMode(mode),
+          goalMode,
           user: user ? user.username : undefined,
           projectContext: (projectContextOf(projectFor(user)) || "") + goalCtx,
           projectName: (projectFor(user) || {}).name || "", // 记忆按项目分：甲客户的口径不跟到乙客户
@@ -8816,8 +8825,8 @@ app.post("/api/chat", taskBillingScope, async (req, res) => {
           if (r.usage.local) spentMixed = true;
         }
         if (r && r.sessionId) lanes.rememberEngineSession(sess, r.engine || laneEngine, r.sessionId);
-        if (r && r.finalText) lastFinal = r.finalText;
-        if (r && r.stopped) roundStopped = r.stopped;
+        if (r && r.finalText) roundFinal = r.finalText;
+        roundStopped = r?.stopped || null;
         const leftover = runState.interject.splice(0);
         if (!leftover.length || runState.ctrl.signal.aborted) break;
         for (const note of leftover) {
@@ -8829,36 +8838,24 @@ app.post("/api/chat", taskBillingScope, async (req, res) => {
       if (!sess.goal || sess.goal.status !== "active" || runState.ctrl.signal.aborted) break;
       sess.goal.note = "";
       sess.goal.paused = "";
-      await goalKit.verify(goalThinkFor(sessLLM, total, user && user.username), sess, lastFinal, (w) => { sess.goal.note = w; });
+      const doneBefore = goalKit.progress(sess.goal).done;
+      emitFn({ type: "status", text: "正在核对目标进度…", depth: 0 });
+      await goalKit.verify(goalThinkFor(sessLLM, total, user && user.username), sess, roundFinal,
+        (w) => { sess.goal.note = w; }, [...goalFiles]);
       sess.goal.round = (sess.goal.round || 0) + 1;
       send({ type: "goal", goal: sess.goal });
       autosaveSession(sessionId, 0);
-      if (sess.goal.status === "done") break;
-      if (!goalMode) break;
-      // 自动补跑用完了。以前到这儿就悄悄不跑了，目标卡停在「2/4 · 第 3 轮」——用户分不清是"还在跑"
-      // 还是"不跑了"。写清楚为什么停、还差几项，卡上给一颗「接着冲」，把要不要继续烧钱交回给用户
-      if (goalRound + 1 >= GOAL_MAX_ROUNDS) {
-        sess.goal.paused = `自动补跑已用满 ${GOAL_MAX_ROUNDS} 轮，还差 ${goalKit.progress(sess.goal).unmet} 项没达成`;
+      if (sess.goal.status === "done" || !goalMode || runState.ctrl.signal.aborted) break;
+      const round = goalKit.assessRound(sess.goal, roundStopped, doneBefore, stagnantRounds);
+      stagnantRounds = round.stagnantRounds;
+      sess.goal.paused = round.paused;
+      if (sess.goal.paused) {
         send({ type: "goal", goal: sess.goal });
         autosaveSession(sessionId, 0);
         break;
       }
-      // 运行时间、手动停止等硬终止仍要暂停。单次步数上限只是分段边界：Goal 已经核对过进度，
-      // 还没达标就带着未完成项进入下一轮；总轮数仍由 GOAL_MAX_ROUNDS 限住。
-      const continueStepLimitedGoal = goalKit.canContinueAfterStepLimit({
-        goalMode, active: sess.goal.status === "active", stopReason: roundStopped,
-        aborted: runState.ctrl.signal.aborted,
-      });
-      if (roundStopped && !continueStepLimitedGoal) {
-        sess.goal.paused = `这轮任务被强制收尾（${roundStopped}），暂停自动补跑`;
-        send({ type: "goal", goal: sess.goal });
-        autosaveSession(sessionId, 0);
-        emitFn({ type: "interject", text: `【目标验收】这轮任务被强制收尾（${roundStopped}），暂停自动补跑。解决后可以直接说「继续」接着冲目标。` });
-        break;
-      }
-      // 没达标 → 把未达成项作为下一轮指令，接着冲（进回放记录，回放时能看懂为什么又跑了一轮）
-      const fb = goalKit.feedbackFor(sess.goal) + (continueStepLimitedGoal
-        ? `\n\n【目标续跑】上一轮用完了单次步数预算；已核对完成项，只继续补上面列出的未达标项。`
+      const fb = goalKit.feedbackFor(sess.goal) + (round.reachedLimit
+        ? `\n\n【目标续跑】上一轮触及分段上限（${roundStopped}），从已有进度继续。`
         : "");
       sess.history.push({ role: "user", content: fb });
       emitFn({ type: "interject", text: fb });

@@ -10912,8 +10912,9 @@ async function testGoalOnLocalEngine() {
   // ③ 拆解歪了要退化成「目标原文一条」并且把原因写到卡上（不是静默）
   const card = fs.readFileSync(path.join(__dirname, "..", "public", "js", "app-02.js"), "utf8");
   assert(/gc-note/.test(card) && /gc-paused/.test(card) && /gc-go/.test(card), "目标卡没有「为什么不动 / 停了 / 接着冲」这三样");
-  assert(/paused/.test(src) && /自动补跑已用满/.test(src), "服务端跑满轮数后没告诉前端「停了、为什么停」");
-  console.log("  ✓ Goal 模式：拆解/验收改走本机引擎（不花 API 额度）、失败留痕、跑满轮数说清并能接着冲");
+  assert(/sess\.goal\.paused = round\.paused;\s*if \(sess\.goal\.paused\) \{\s*send\(\{ type: "goal", goal: sess\.goal \}\)/.test(src),
+    "服务端没有把验收后的暂停原因发给目标卡");
+  console.log("  ✓ Goal 模式：拆解/验收走本机引擎，失败和无进展暂停都有提示");
 }
 
 /**
@@ -12139,6 +12140,13 @@ async function testThinkingSettingsApi() {
     assert(bad.code >= 400, "乱写的档位居然存进去了（HTTP " + bad.code + "）");
     const s2 = await req("GET", "/api/settings");
     assert(s2.json.agent.thinking === "off", "写错一次就把用户原来的档位冲掉了：" + s2.json.agent.thinking);
+    for (const max_steps of [250, 0]) {
+      const steps = await req("POST", "/api/settings", { agent: { max_steps } });
+      assert.equal(steps.code, 200, steps.body);
+      assert.equal((await req("GET", "/api/settings")).json.agent.max_steps, max_steps, "步数上限保存时被改了");
+    }
+    assert.equal((await req("POST", "/api/settings", { agent: { max_steps: -1 } })).code, 400);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(home, "config.json"), "utf8")).agent.max_steps, 0, "不限步数必须持久化");
 
     const t = await req("GET", "/api/thinking");
     assert(t.json && Array.isArray(t.json.levels) && t.json.levels.length === 5, "/api/thinking 没给出五个档位");

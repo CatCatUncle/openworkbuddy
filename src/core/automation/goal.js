@@ -23,12 +23,11 @@ const fs = require("fs");
 const path = require("path");
 const so = require("../judge/systemone");
 
-/** 自动补跑的轮数上限。用满了不是悄悄停，是在卡上写清楚为什么停、还差几项（见 server.js / cli.js 的循环） */
+/** 连续多轮验收没有新增达标项时暂停。 */
 const GOAL_MAX_ROUNDS = 3;
 
-/** A Goal round that only stopped at its per-run step cap may safely resume with the unmet criteria. */
-function canContinueAfterStepLimit({ goalMode, active, stopReason, aborted } = {}) {
-  return !!goalMode && !!active && !aborted && /^已达最大步数(?:\b|（)/.test(String(stopReason || ""));
+function isRunLimit(reason) {
+  return /^已达最大(?:步数|运行时间)(?:（|$)/.test(String(reason || ""));
 }
 
 /** 摘录给验收员看的成果文件类型。二进制没法看开头，看了也判不出东西 */
@@ -99,11 +98,17 @@ function createGoalEngine({ workspaceDir, maxRounds = GOAL_MAX_ROUNDS, decide = 
 
   /** 摘录最近改动的成果文件开头给验收员：光看文件名判「能不能用」纯靠猜，
    *  看到内容开头至少能核对结构是不是真的（有没有画布/按键监听/两个角色…）。只读文本类文件，最多 5 个 */
-  function fileSnippets(sess, names) {
+  function fileSnippets(sess, names, files = recentFiles(sess, names)) {
     try {
-      return recentFiles(sess, names).map((f) => {
-        let head = "";
-        try { head = fs.readFileSync(f.p, "utf8").slice(0, 600); } catch { head = "（读取失败）"; }
+      return files.map((f) => {
+        let head = "", fd;
+        try {
+          fd = fs.openSync(f.p, "r");
+          const buf = Buffer.alloc(2400);
+          const bytes = fs.readSync(fd, buf, 0, buf.length, 0);
+          head = buf.toString("utf8", 0, bytes).slice(0, 600);
+        } catch { head = "（读取失败）"; }
+        finally { if (fd !== undefined) fs.closeSync(fd); }
         return `--- ${f.n}（共 ${f.size} 字节，以下是开头）---\n${head}`;
       }).join("\n\n");
     } catch { return ""; }
@@ -112,7 +117,7 @@ function createGoalEngine({ workspaceDir, maxRounds = GOAL_MAX_ROUNDS, decide = 
   /** 验收员的「动手」环节：对成果文件做机器实测——JS 语法（node --check）、JSON 能否解析、
    *  HTML 是否写完整（截断/标签不配对）。只做只读检查，绝不执行成果代码。
    *  桌面版里 process.execPath 是 Electron 二进制，必须 ELECTRON_RUN_AS_NODE 才是纯 node */
-  function fileChecks(sess, names) {
+  function fileChecks(sess, names, files = recentFiles(sess, names)) {
     const { execFile } = require("child_process");
     const checkOne = (f) => new Promise((resolve) => {
       if (/\.(js|mjs|cjs)$/i.test(f.n)) {
@@ -133,7 +138,7 @@ function createGoalEngine({ workspaceDir, maxRounds = GOAL_MAX_ROUNDS, decide = 
         } catch { resolve(null); }
       } else resolve(null);
     });
-    return Promise.all(recentFiles(sess, names).map(checkOne)).then((rs) => rs.filter(Boolean).join("\n")).catch(() => "");
+    return Promise.all(files.map(checkOne)).then((rs) => rs.filter(Boolean).join("\n")).catch(() => "");
   }
 
   /** 把目标拆成 3~6 条可验收标准。失败就用目标原文当唯一标准，绝不让任务卡在拆解上 */
@@ -224,8 +229,9 @@ function createGoalEngine({ workspaceDir, maxRounds = GOAL_MAX_ROUNDS, decide = 
     const goal = sess.goal;
     const undone = goal.criteria.map((c, i) => ({ i, c })).filter((x) => !x.c.done);
     if (!undone.length) return;
-    const snippets = fileSnippets(sess, names);
-    const checks = await fileChecks(sess, names);
+    const files = recentFiles(sess, names);
+    const snippets = fileSnippets(sess, names, files);
+    const checks = await fileChecks(sess, names, files);
 
     // ---- 先问判断模型（Jev）。这活儿正好是它的形状：一堆「达成了没有」的是非题 ----
     if (decide) {
@@ -279,11 +285,21 @@ function createGoalEngine({ workspaceDir, maxRounds = GOAL_MAX_ROUNDS, decide = 
     return { done, total: all.length, unmet: all.length - done };
   }
 
+  function assessRound(goal, stopReason, doneBefore, previousStagnant) {
+    const p = progress(goal);
+    const reachedLimit = isRunLimit(stopReason);
+    const stagnantRounds = p.done > doneBefore ? 0 : previousStagnant + 1;
+    const paused = stopReason && !reachedLimit
+      ? `这轮任务被强制收尾（${stopReason}），暂停自动补跑`
+      : stagnantRounds >= maxRounds ? `连续 ${maxRounds} 轮没有新增达标项，还差 ${p.unmet} 项` : "";
+    return { reachedLimit, stagnantRounds, paused };
+  }
+
   return {
-    MAX_ROUNDS: maxRounds,
+    MAX_ROUNDS: maxRounds, assessRound,
     start, deriveCriteria, verify, contextFor, feedbackFor, progress,
     fileInventory, fileSnippets, fileChecks, recentFiles,
   };
 }
 
-module.exports = { createGoalEngine, parseJsonLoose, GOAL_MAX_ROUNDS, canContinueAfterStepLimit };
+module.exports = { createGoalEngine, parseJsonLoose, GOAL_MAX_ROUNDS, isRunLimit };

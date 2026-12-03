@@ -35,6 +35,14 @@ const root = path.resolve(__dirname, "..");
   assert.ok(ps.includes("O''Brien") && ps.includes("'Path','User'") && ps.includes("SendMessageTimeout"));
   const cmd = fs.readFileSync(r.file, "utf8");
   assert.ok(cmd.includes("chcp 65001") && cmd.includes("chcp %_owb_cli_cp%") && cmd.includes("ELECTRON_RUN_AS_NODE=1") && cmd.includes("%*") && !/\bcd\b/i.test(cmd));
+  assert.ok(cmd.includes('set "ELECTRON_NO_ATTACH_CONSOLE="') && cmd.includes("if not exist") && cmd.includes("installation files not found"));
+  assert.ok(cmd.indexOf("chcp 65001") < cmd.indexOf("if not exist"), "UTF-8 code page is active before reading installation paths");
+  const portable = await installCli({
+    ...options, platform: "win32", env: { LOCALAPPDATA: path.join(HOME, "Win O'Brien"), PORTABLE_EXECUTABLE_FILE: "portable.exe" },
+    runCommand: async () => { throw new Error("portable must not edit PATH"); },
+  });
+  assert.equal(portable.reason, "portable");
+  assert.equal(fs.readFileSync(r.file, "utf8"), cmd, "portable startup preserves the installed launcher");
   assert.ok(launcher({ platform: "win32", executable: "C:\\100%\\App.exe", cli: "C:\\a!b\\cli.js" }).includes("100%%"));
   if (process.platform === "darwin") {
     fs.unlinkSync(path.join(home, ".local", "bin", "openworkbuddy"));

@@ -41,7 +41,7 @@ const PERM_ARG = PERM_IDS.join("|"); // 跟 MODE_ARG 一个写法：不带尖括
  *   str    —— 必须跟一个值
  *   enum   —— 必须跟一个值，且值要在 choices 里
  *   optnum —— 可以跟一个正整数，不跟就用 fallback
- *   num    —— 必须跟一个正整数，不超过 max
+ *   num    —— 必须跟一个非负安全整数
  *   strs   —— 必须跟一个值，可以重复写几次，攒成一个数组
  * 另外 kv: true 表示值必须长成 名字=值（-i product=智能水杯），没等号当场报错。
  */
@@ -56,7 +56,7 @@ const FLAGS = [
   { long: "list", type: "optnum", key: "list", arg: "[n]", fallback: 10, desc: "列出最近 n 个会话（默认 10，含桌面会话）" },
   { long: "search", type: "str", key: "search", arg: "<关键词>", desc: "在 sessions 或 --list 中搜索本机会话" },
   { long: "model", short: "m", type: "str", key: "model", arg: "<名字>", desc: "本次使用的模型名称或唯一型号 ID；用 models 查看" },
-  { long: "max-steps", type: "num", key: "maxSteps", arg: "<n>", max: 500, desc: "这一次最多走几步（默认按配置，上限 500）" },
+  { long: "max-steps", type: "num", key: "maxSteps", arg: "<n>", desc: "这一次最多走几步（0 不限步数，默认按配置）" },
   { long: "profile", type: "str", key: "profile", arg: "<code|office>", desc: "这一次按写代码还是办公跑；不写就看目录，代码仓库里按写代码" },
   { long: "append-system", type: "str", key: "appendSystem", arg: "<文字>", desc: "给这一次追加一段规矩，比如「只用 TypeScript」" },
   { long: "json", type: "bool", key: "json", value: true, desc: "事件按 NDJSON 输出到 stdout，给脚本用" },
@@ -220,8 +220,8 @@ function parse(argv, spec) {
     if (f.type === "strs") { opts[f.key] = (opts[f.key] || []).concat(v); return; }
     if (f.type === "num") {
       const n = Number(v);
-      if (!/^\d+$/.test(String(v)) || n <= 0 || n > f.max) {
-        problems.push(problem("bad-number", `${source} 要跟 1 到 ${f.max} 之间的整数，你写的是 ${v}。`, ""));
+      if (!/^\d+$/.test(String(v)) || !Number.isSafeInteger(n)) {
+        problems.push(problem("bad-number", `${source} 要跟一个非负整数，你写的是 ${v}。`, ""));
         return;
       }
       opts[f.key] = n;

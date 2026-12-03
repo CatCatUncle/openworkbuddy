@@ -228,6 +228,32 @@ const emptyAN = (m) => m.role === "assistant" && (!m.content || (Array.isArray(m
   console.warn = (...a) => warns.push(a.join(" ")); // 桩会让几道闸「问不成」，那几句留痕照常打，只是别刷屏
 
   try {
+    const loopHistory = () => [{ role: "user", content: "查一下当前文件。" }];
+    const limitedModel = () => scripted([
+      { text: "", toolCalls: [{ id: "goal-list", name: "list_files", input: {} }], stopReason: "tool_use" },
+      { text: "查完了。", toolCalls: [], stopReason: "end_turn" },
+    ]);
+    {
+      const llm = limitedModel();
+      const { r, events } = await runOnce({ llm, history: loopHistory(), config: cfgOf({ max_steps: 1, auto_continue_rounds: 2 }), goalMode: true });
+      ok(r.stopped?.startsWith("已达最大步数") && !events.some(e => e.type === "limit" || e.type === "auto_continue") && llm.wraps() === 0,
+        "Goal 到步数分段点直接返回给验收循环，不再请求模型总结");
+    }
+    {
+      const llm = limitedModel();
+      const { r } = await runOnce({ llm, history: loopHistory(), maxSteps: 0, config: cfgOf({ max_steps: 1 }) });
+      ok(!r.stopped && llm.seen.length === 2, "本轮显式设为 0 后，能继续越过原有步数上限");
+    }
+    {
+      const llm = { provider: "mock", model: "scripted", chat({ signal }) {
+        return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+      } };
+      const keepAlive = setTimeout(() => {}, 1500);
+      try {
+        const { r } = await runOnce({ llm, history: loopHistory(), goalMode: true, deadline: Date.now() + 250 });
+        ok(r.stopped?.startsWith("已达最大运行时间"), "Goal 的任务时间到点会分段，区别于模型无响应");
+      } finally { clearTimeout(keepAlive); }
+    }
     {
       const { _scan, scanOutputs } = require(mod("agent"));
       await scanOutputs(TMP); // 先启动线程，测试只控制本轮基线请求。

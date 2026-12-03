@@ -43,6 +43,7 @@ const { CAP_CN } = require("../core/model/media-models");
 const jev = require("../core/judge/jev");            // 判断模型（Jev）：不产文字，只回选项 + 一个「有多确定」
 const systemOne = require("../core/judge/systemone"); // 判断模型的纯逻辑：排版、确定度闸、算钱
 const continueGate = require("./gates/continue-gate"); // 续跑之前那道闸的纯判据（只出题、读答案，一个字的网络不发）
+const { isRunLimit: isGoalRunLimit } = require("../core/automation/goal");
 const askGate = require("./gates/ask-gate");   // 弹给用户那一问之前那道闸的纯判据（同上，不发网络）
 const codeProfile = require("./code-profile"); // 写代码那一档：只讲写代码的提示词 + 只摆写代码的工具
 const governor = require("../core/automation/run-governor"); // 同时跑几个任务、几件重活：只排队不杀
@@ -2582,7 +2583,7 @@ function modePrompt(mode) {
    * 「已达最大步数 / 已达最大运行时间 / 已手动停止」这三种收尾原样报出去——
    * task-verdict 那层认的就是这几个词，翻译对了，假绿判定在 CLI 引擎上照样生效。
    */
-  async function runViaEngine({ backend, opts = {}, history, emit = () => {}, mode, deadline, stopSignal, baseDir, engineSession, user, projectContext, projectName, lang, sessionId, sec, taskLabel, engineImport, traceNode = tracing.noop, takeInterjections }) {
+  async function runViaEngine({ backend, opts = {}, history, emit = () => {}, mode, deadline, stopSignal, baseDir, engineSession, user, projectContext, projectName, lang, sessionId, sec, taskLabel, engineImport, maxSteps, goalMode, traceNode = tracing.noop, takeInterjections }) {
     const delivery = require("../core/automation/schedule-delivery");
     const deliveryState = delivery.current();
     // 从本机导入的会话接着聊：在它原来的文件夹里跑（server 那边核过属主、核过文件夹还在）。
@@ -2810,7 +2811,7 @@ function modePrompt(mode) {
         // 工作目录之外还要让它读的地方：整个工作区（别的对话的产出、资料库）和技能库正文。
         // 只对 claude 有意义（-p 模式读 cwd 外的文件要审批）；codex 的沙箱读是不限的，它忽略这项
         addDirs: skillIndexDir ? [...engineAddDirs(), skillIndexDir] : engineAddDirs(),
-        maxTurns: config.agent.max_steps || 25,
+        maxTurns: maxSteps,
         // 安全档位：这两个 CLI 自带工具、自带循环，写文件跑命令**不经过**本项目的安全中心，
         // 所以档位得翻成它们自己认的开关一路传下去（见 security.engineGuard）
         guard: runGuard,
@@ -2867,7 +2868,7 @@ function modePrompt(mode) {
       let finalText = rawFinal;
       // 半路停下的那半句不核：话没说完，跟交付对不上是应该的
       if (!r.stopped && rawFinal) engineDeliveryNotes({ text: rawFinal, cwd, madeImage, ask: currentAsk(history), emit });
-      if (r.stopped) {
+      if (r.stopped && !(goalMode && isGoalRunLimit(r.stopped))) {
         emit({ type: "limit", note: r.stopped, depth: 0 });
         const notice = stopNotice(r.stopped);
         finalText = finalText ? `${finalText}\n\n${notice}` : notice;
@@ -3210,7 +3211,8 @@ function modePrompt(mode) {
    * @param maxSteps 只给这一次任务的步数上限，不传就用全局配置
    * @returns { finalText }
    */
-  async function runTask({ history, emit = () => {}, systemPrompt, depth = 0, mode = "craft", deadline, stats, stopSignal, getInterject, user, projectContext, sec, taskLabel, runToken, baseDir, llmOverride, askUser, engineSession, engineImport, lang, sessionId, traceNode, mediaReopened, maxSteps: maxStepsOverride, engineOverride, profile, projectName = "" }) {
+  async function runTask({ history, emit = () => {}, systemPrompt, depth = 0, mode = "craft", deadline, stats, stopSignal, getInterject, user, projectContext, sec, taskLabel, runToken, baseDir, llmOverride, askUser, engineSession, engineImport, lang, sessionId, traceNode, mediaReopened, maxSteps: maxStepsOverride, engineOverride, profile, projectName = "", goalMode = false }) {
+    const configuredSteps = maxStepsOverride ?? config.agent.max_steps ?? 25;
     // 读历史先过 normalizeEntry：老会话里引擎回合写的 { content } 就地改成 { text }。
     // 就地改的是调用方那份会话（sess.history），下次落盘就是正式格式，这段会话从此不再带着方言走
     normalizeHistory(history);
@@ -3294,7 +3296,7 @@ function modePrompt(mode) {
         try {
           // 一个本机 CLI 就是几百 MB 的常驻进程：跟截图渲染一样按重活排
           const out = await governor.heavy("engine", { signal: stopSignal, emit, label: "本机引擎" }, () => runViaEngine({
-            backend: picked.backend, opts: picked.opts,
+            backend: picked.backend, opts: picked.opts, maxSteps: configuredSteps, goalMode,
             history, emit, mode, deadline, stopSignal, baseDir, engineSession, engineImport, user, projectContext, projectName, lang, sessionId, sec, taskLabel, traceNode: sp, takeInterjections,
           }));
           sp.end({ output: out.finalText || "", usage: out.usage, metadata: { stopped: out.stopped || "", engine_session: out.sessionId || "" } });
@@ -3417,8 +3419,8 @@ function modePrompt(mode) {
     }
     // 按次覆盖步数上限：评测里的长任务题要 40 步以上，但不能因此把全局上限抬高——
     // 那等于给所有任务多开一倍预算，钱和基线可比性一起没了
-    let maxSteps = maxStepsOverride || config.agent.max_steps || 25;
-    const stepsLocked = !!maxStepsOverride; // 用户这次明确限过步数：配方不许替他放宽
+    let maxSteps = configuredSteps === 0 ? Infinity : configuredSteps;
+    const stepsLocked = maxStepsOverride != null; // 用户这次明确设过步数：配方不许替他改
     let runtimeMs = config.agent.max_runtime_ms || 1800000;
     // 整个任务（含所有专家子代理）共享一个墙上时间预算，防止无限执行
     if (!deadline) deadline = Date.now() + runtimeMs;
@@ -3547,7 +3549,7 @@ function modePrompt(mode) {
     const ctxState = { lastCtxPct: -1 };
     // 自动续跑：撞「最大步数/最大运行时间」后自动开下一轮接着干（仅顶层任务；手动停止、模型挂死不续跑）。
     // 外层 for(;;) 只负责续跑判定，内层步循环保持原缩进不动。
-    const autoRounds = depth === 0 ? Math.min(20, Math.max(0, Number(config.agent.auto_continue_rounds) || 0)) : 0;
+    const autoRounds = depth === 0 && !goalMode ? Math.min(20, Math.max(0, Number(config.agent.auto_continue_rounds) || 0)) : 0;
     /**
      * 自动续跑之前那道闸：真去问判断模型之前，先过三道白不花钱的门——
      * 开关没开不问、结构尺子够得着（进度档里还有没打勾的）不问、没配判断模型不问。
@@ -3633,7 +3635,7 @@ function modePrompt(mode) {
       // 界面上一个字都看不到，按总时长掐会误杀正常的长生成。只要还有数据块在流（正文/思考/工具参数），
       // 计时器就一直重置；连续 llm_timeout_ms 收不到任何数据才算挂死。总时长由任务 deadline 兜底
       const stepSusMark = awake.totalSuspendedMs(); // 本步开跑时的累计睡眠数，用来识别「睡出来的假超时」
-      const stallMs = Math.max(10000, Math.min(deadline - Date.now(), config.agent.llm_timeout_ms || 300000));
+      const stallMs = Math.max(10000, config.agent.llm_timeout_ms || 300000);
       const stallCtl = new AbortController();
       let stallTimer = setTimeout(() => stallCtl.abort(), stallMs);
       let lastData = Date.now();
@@ -3651,7 +3653,7 @@ function modePrompt(mode) {
         else if (quiet >= 60) emit({ type: "status", text: `模型已 ${quiet} 秒没有输出，仍在等待（连续 ${Math.round(stallMs / 1000)} 秒无输出将判定挂起并停止）`, depth });
       }, 10000);
       // 卡壳 / 总时长到点 / 手动停止，哪个先到都掐。自己管计时器和监听、这一步结束就摘（见 stepSignal）
-      const stepSig = stepSignal([stallCtl.signal, stopSignal], Math.max(10000, deadline - Date.now()));
+      const stepSig = stepSignal([stallCtl.signal, stopSignal], Math.max(1, deadline - Date.now()));
       const signal = stepSig.signal;
       // 每一步现拼：技能可能在上一步刚 use_skill 进来，用户可能刚答完一问、刚插了一句话
       const progressCheck = readOnlyMode ? { prompt: "", requireSync: false } : progress.beforeStep();
@@ -3690,7 +3692,8 @@ function modePrompt(mode) {
         gen.end({ error: (e && e.message) || String(e) });
         if (e.name === "TimeoutError" || e.name === "AbortError") {
           const manual = stopSignal && stopSignal.aborted;
-          const stalled = stallCtl.signal.aborted;
+          const atDeadline = Date.now() >= deadline;
+          const stalled = !atDeadline && stallCtl.signal.aborted;
           // 睡眠假超时：本步期间真睡过、时限也已顺延到未来——不管开枪的是卡壳闹钟还是
           // 总时长闹钟，都是睡醒后过期计时器误开枪，直接重试本步（模型没得到过那些时间的 CPU）
           if (!manual && awake.totalSuspendedMs() > stepSusMark && Date.now() < deadline - 1000) {
@@ -3707,7 +3710,7 @@ function modePrompt(mode) {
             ? "已手动停止"
             : stalled
               ? `模型响应超时（连续 ${Math.round(stallMs / 1000)} 秒没有任何输出，连接已挂起）`
-              : "已达最大运行时间";
+              : atDeadline ? "已达最大运行时间" : "模型响应超时（请求中断）";
           break;
         }
         // 服务端硬错误（Service is too busy / 欠费 / 5xx 等）：llm 层同渠道重试用尽才会走到这。
@@ -4140,7 +4143,7 @@ function modePrompt(mode) {
     stopNote = "";
     }
 
-    if (stopNote) {
+    if (stopNote && !(goalMode && isGoalRunLimit(stopNote))) {
       emit({ type: "limit", note: stopNote, depth });
       // 撞上限时，finalText 往往是半句过程叙述（"我先看一下这个文件"），直接抛给用户等于没有交代。
       // 再花一次调用让它把话说完：做到哪、有什么、还差什么。手动停止的不做——用户喊停就是不想再花钱。

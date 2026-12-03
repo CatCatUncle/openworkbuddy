@@ -3452,10 +3452,10 @@ async function renderAgentPane(pane, s) {
     ${s.platform_owner ? `    <div class="card-item">
       <div class="t">执行上限</div>
       <div class="f">一个任务最多做几步</div>
-      <div class="d" style="margin-bottom:6px">默认 25</div>
-      <input id="ag-steps" type="number" min="1" max="100" value="${s.agent.max_steps}">
+      <div class="d" style="margin-bottom:6px">默认 25，填 0 不限步数</div>
+      <input id="ag-steps" type="number" min="0" step="1" value="${s.agent.max_steps ?? 25}">
       <div class="f">一个任务最多跑几分钟</div>
-      <div class="d" style="margin-bottom:6px">算上它派出去的子任务，到点就收尾（默认 30）</div>
+      <div class="d" style="margin-bottom:6px">含子任务，默认 30 分钟。Goal 模式到点验收进度后可续跑。</div>
       <input id="ag-runtime" type="number" min="1" value="${Math.round((s.agent.max_runtime_ms || 1800000) / 60000)}">
       <div class="f">一个工具最多等几秒</div>
       <input id="ag-timeout" type="number" min="5" value="${Math.round(s.agent.tool_timeout_ms / 1000)}">
@@ -3519,7 +3519,7 @@ async function renderAgentPane(pane, s) {
   // 多人服务器上的成员一点就整单 403——他只是想换个思考档，却被告知这归管理员管
   if (agSave) agSave.onclick = () =>
     saveSettings({ agent: {
-      max_steps: +pane.querySelector("#ag-steps").value,
+      max_steps: Number(pane.querySelector("#ag-steps").value || "25"),
       tool_timeout_ms: +pane.querySelector("#ag-timeout").value * 1000,
       max_runtime_ms: +pane.querySelector("#ag-runtime").value * 60000,
       auto_continue_rounds: +pane.querySelector("#ag-rounds").value,

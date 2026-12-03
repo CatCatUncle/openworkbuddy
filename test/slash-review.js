@@ -119,9 +119,10 @@ let a = cliArgs.parse(["--model", "gpt-x", "--max-steps", "40", "--append-system
 eq(a.problems.length, 0, "三个开关都认得");
 eq(a.opts.model + "|" + a.opts.maxSteps + "|" + a.opts.appendSystem, "gpt-x|40|只用 TypeScript", "值各就各位");
 eq(a.words.join(" "), "写个脚本", "任务文本没被吃掉");
-eq(cliArgs.parse(["--max-steps", "0", "x"]).problems.length, 1, "--max-steps 0 报错");
+eq(cliArgs.parse(["--max-steps", "0", "x"]).opts.maxSteps, 0, "--max-steps 0 不限步数");
 eq(cliArgs.parse(["--max-steps", "abc", "x"]).problems.length, 1, "--max-steps abc 报错");
-eq(cliArgs.parse(["--max-steps", "9999", "x"]).problems.length, 1, "--max-steps 超上限报错");
+eq(cliArgs.parse(["--max-steps", "9999", "x"]).opts.maxSteps, 9999, "--max-steps 可以超过旧上限");
+eq(cliArgs.parse(["--max-steps", "9007199254740992", "x"]).problems.length, 1, "--max-steps 超出安全整数报错");
 eq(cliArgs.parse(["review", "main"]).words.join(" "), "review main", "review 是子命令");
 ok(/openworkbuddy review/.test(cliArgs.helpText()), "帮助里有 review");
 
