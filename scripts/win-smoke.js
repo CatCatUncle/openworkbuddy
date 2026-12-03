@@ -226,7 +226,11 @@ async function main() {
   if (failed) process.exit(1);
 }
 
-main().catch((e) => {
-  console.error("[冒烟] ✗ " + ((e && e.message) || e));
-  process.exit(1);
-});
+module.exports = { checkCliPrompt };
+
+if (require.main === module) {
+  main().catch((e) => {
+    console.error("[冒烟] ✗ " + ((e && e.message) || e));
+    process.exit(1);
+  });
+}

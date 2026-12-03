@@ -387,9 +387,13 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
     try {
       const appDir = path.join(dir, "App space 中文"), cwd = path.join(dir, "project space");
       fs.mkdirSync(appDir); fs.mkdirSync(cwd);
-      fs.writeFileSync(path.join(appDir, "cli.js"), "console.log(JSON.stringify({cwd:process.cwd(),args:process.argv.slice(2)}));");
+      const entry = path.join(appDir, "cli.js");
+      const runtime = path.join(appDir, "native", "cli-runtime", "node.exe");
+      fs.mkdirSync(path.dirname(runtime), { recursive: true });
+      fs.copyFileSync(process.execPath, runtime);
+      fs.writeFileSync(entry, "console.log(JSON.stringify({cwd:process.cwd(),args:process.argv.slice(2)}));");
       const { installCli } = require("../src/desktop/cli-install");
-      const opts = { appDir, executable: require("electron"), home: dir,
+      const opts = { appDir, home: dir,
         env: { ...process.env, OPENWORKBUDDY_INSTALL_CLI: "1", LOCALAPPDATA: dir }, runCommand: async () => {} };
       const registered = await installCli(opts);
       assert.equal(registered.ok, true);
@@ -402,11 +406,13 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
       assert.equal(fs.realpathSync(result.cwd), fs.realpathSync(cwd));
       assert.deepEqual(result.args, ["hello world", "中文"]);
       ok(true, "中文和空格路径、参数、启动目录都经过真实 cmd.exe 验证");
-      await installCli({ ...opts, appDir: ROOT });
+      fs.writeFileSync(entry, `require(${JSON.stringify(path.join(ROOT, "cli.js"))});`);
       const version = call("--version");
       assert.equal(version.status, 0, version.stderr);
       assert.equal(version.stdout.trim(), "OpenWorkBuddy " + require("../package.json").version);
-      ok(true, "Windows 内置 Electron 真正运行 CLI，无需系统 Node.js");
+      ok(true, "Windows 启动器从安装目录调用控制台版 Node.js");
+      require("../scripts/win-smoke").checkCliPrompt(dir);
+      ok(true, "真实 Windows 控制台进入 CLI 交互提示符");
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
   finished = true;
