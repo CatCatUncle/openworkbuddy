@@ -21,6 +21,7 @@ function launcher({ platform, executable, cli, dataHome }) {
       `if not exist "${entry}" goto missing`,
       'set "ELECTRON_NO_ATTACH_CONSOLE="',
       'set "ELECTRON_RUN_AS_NODE=1"',
+      'set "OPENWORKBUDDY_PACKAGED_CLI=1"',
       `if not defined OPENWORKBUDDY_HOME set "OPENWORKBUDDY_HOME=${dataHome ? batchQuote(dataHome) : "%USERPROFILE%\\OpenWorkBuddy"}"`,
       `"${exe}" "${entry}" %*`,
       'set "_owb_cli_exit=%errorlevel%"',
@@ -33,7 +34,7 @@ function launcher({ platform, executable, cli, dataHome }) {
       "",
     ].join("\r\n");
   }
-  return `#!/bin/sh\n# ${MARKER}\nexport ELECTRON_RUN_AS_NODE=1\nif [ -z "\${OPENWORKBUDDY_HOME:-}" ]; then\n  export OPENWORKBUDDY_HOME=${dataHome ? quote(dataHome) : '"$HOME/OpenWorkBuddy"'}\nfi\nexec ${quote(executable)} ${quote(cli)} "$@"\n`;
+  return `#!/bin/sh\n# ${MARKER}\nexport ELECTRON_RUN_AS_NODE=1\nexport OPENWORKBUDDY_PACKAGED_CLI=1\nif [ -z "\${OPENWORKBUDDY_HOME:-}" ]; then\n  export OPENWORKBUDDY_HOME=${dataHome ? quote(dataHome) : '"$HOME/OpenWorkBuddy"'}\nfi\nexec ${quote(executable)} ${quote(cli)} "$@"\n`;
 }
 
 function run(file, args) {

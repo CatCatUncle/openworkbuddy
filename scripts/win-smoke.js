@@ -53,7 +53,7 @@ function checkCliPrompt(home) {
     "try {",
     "  $until = [DateTime]::UtcNow.AddSeconds(30)",
     "  do {",
-    "    $out = if (Test-Path interactive.log) { Get-Content interactive.log -Raw }",
+    "    $out = if (Test-Path interactive.log) { Get-Content interactive.log -Raw -Encoding UTF8 }",
     "    if ($out -match 'openworkbuddy>' -and -not $p.HasExited) { exit 0 }",
     "    if ($p.HasExited) { throw ('CLI exited before the interactive prompt: ' + $out) }",
     "    Start-Sleep -Milliseconds 200",

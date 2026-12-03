@@ -257,7 +257,7 @@ if (parsed.subcommand === "completion") {
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { dataPath, preferData } = require("./src/platform/paths");
+const { dataPath, preferData, seedConfig } = require("./src/platform/paths");
 const readline = require("readline");
 const { spawnSync } = require("child_process");
 const { createLLM } = require("./src/core/model/llm");
@@ -476,8 +476,15 @@ let oneShot = words.join(" ").trim();
 
 // ---------- 配置与运行时（与 server.js 同源） ----------
 const CONFIG_PATH = dataPath("config.json");
-// openworkbuddy doctor 是个例外：它就是用来查「为什么什么都没配好」的，在这儿把它拦下等于
-// 把唯一一根救命稻草也收走。别的命令照旧当场停——没有配置它们干不了活。
+// 装机版命令可能先于桌面服务启动。只补缺失配置，doctor 保持只读。
+if (sub !== "doctor" && process.env.OPENWORKBUDDY_PACKAGED_CLI === "1" && !fs.existsSync(CONFIG_PATH)) {
+  try {
+    if (seedConfig()) store.tighten(CONFIG_PATH, store.SECRET_MODE);
+  } catch (e) {
+    process.stderr.write(red(`无法创建初始配置：${e.message}\n`));
+    process.exit(1);
+  }
+}
 if (!fs.existsSync(CONFIG_PATH) && sub !== "doctor") {
   process.stderr.write(red("找不到 config.json，请先运行一次 npm start 生成，或从 config.example.json 复制。\n"));
   process.stderr.write(dim("不确定是哪儿不对的话，先跑一句 openworkbuddy doctor。\n"));

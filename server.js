@@ -14,7 +14,7 @@ require("./src/platform/boot-check").enforce({ rootDir: __dirname, packaged: req
 const express = require("express");
 const fs = require("fs");
 const path = require("path");
-const { APP_DIR, DATA_DIR, dataPath, appPath, seedDataDir, resolvePort } = require("./src/platform/paths");
+const { APP_DIR, DATA_DIR, dataPath, appPath, seedDataDir, seedConfig, resolvePort } = require("./src/platform/paths");
 const migrate = require("./src/server/migrate");
 // 数据目录跟代码目录不是同一个地方时（装机版、以及 Docker 里设了 OPENWORKBUDDY_HOME），
 // 得先把随包出厂的技能和专家铺过去，否则 skills.js 只认 dataPath("skills")，
@@ -139,9 +139,7 @@ const { createImSessionStore } = require("./src/im/im-store");
 
 // config.json 不入 git（可能含 API Key）；首次运行自动从模板复制
 const CONFIG_PATH = dataPath("config.json");
-if (!fs.existsSync(CONFIG_PATH)) {
-  fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
-  fs.copyFileSync(appPath("config.example.json"), CONFIG_PATH);
+if (seedConfig()) {
   console.log("已从 config.example.json 生成 config.json，请填入你的模型 API Key");
 }
 // 这是全机器上唯一一份明文装着所有 API Key 的文件，权限必须是「只有文件主人读得到」。

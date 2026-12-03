@@ -50,6 +50,17 @@ const root = path.resolve(__dirname, "..");
     const version = spawnSync(r.file, ["--version"], { cwd, env: { PATH: "/usr/bin:/bin", HOME: home, OPENWORKBUDDY_HOME: HOME }, encoding: "utf8", timeout: 20000 });
     assert.equal(version.status, 0, version.stderr);
     assert.equal(version.stdout.trim(), "OpenWorkBuddy " + require("../package.json").version);
+    const fresh = path.join(HOME, "fresh-install");
+    const freshConfig = path.join(fresh, "config.json");
+    const freshEnv = { PATH: "/usr/bin:/bin", HOME: home, OPENWORKBUDDY_HOME: fresh };
+    const start = () => spawnSync(r.file, ["--no-mcp"], { cwd, env: freshEnv, encoding: "utf8", timeout: 20000 });
+    const cold = start();
+    assert.ok((cold.stdout + cold.stderr).includes("OpenWorkBuddy CLI") && !cold.stderr.includes("找不到 config.json"), cold.stderr);
+    const seeded = JSON.parse(fs.readFileSync(freshConfig, "utf8"));
+    const custom = { ...seeded, agent: { ...seeded.agent, max_steps: 777 } };
+    fs.writeFileSync(freshConfig, JSON.stringify(custom));
+    start();
+    assert.deepEqual(JSON.parse(fs.readFileSync(freshConfig, "utf8")), custom, "the CLI preserves existing settings");
     console.log("✓ Bundled Electron runs the CLI with no system Node on PATH");
   }
   console.log("✓ CLI registration: arguments, launch directory, data root, profile preservation, repeated registration, conflicts, Windows PATH and opt-out");

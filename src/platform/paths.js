@@ -56,6 +56,16 @@ function appPath(...seg) {
   return path.join(APP_DIR, ...seg);
 }
 
+/** Seed only a missing config. A concurrent desktop or CLI launch may win. */
+function seedConfig() {
+  const file = dataPath("config.json");
+  if (fs.existsSync(file)) return false;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  try { fs.copyFileSync(appPath("config.example.json"), file, fs.constants.COPYFILE_EXCL); }
+  catch (e) { if (e.code === "EEXIST") return false; throw e; }
+  return true;
+}
+
 /** 两处同名时，用户那份优先、包里那份兜底（读用；写一律写 dataPath） @param {...string} seg @returns {string} */
 function preferData(...seg) {
   const mine = dataPath(...seg);
@@ -741,6 +751,6 @@ function resolvePort(env, cfg) {
 }
 
 module.exports = {
-  APP_DIR, DATA_DIR, dataPath, appPath, preferData, seedDataDir, isPackaged, resolvePort, skillBlobHash,
+  APP_DIR, DATA_DIR, dataPath, appPath, preferData, seedDataDir, seedConfig, isPackaged, resolvePort, skillBlobHash,
   _copyTree: copyTree, _syncBuiltinSkills: syncBuiltinSkills, _loadSkillHistory: loadSkillHistory, _SKIP_IN_SKILL: SKIP_IN_SKILL,
 };
