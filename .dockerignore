@@ -96,6 +96,7 @@ skills/*-pro/
 
 # Windows 沙箱小助手（编出来的 exe），Linux 容器用不上
 native/bin/
+native/cli-runtime/
 
 # --- Docker 自己 ---
 Dockerfile

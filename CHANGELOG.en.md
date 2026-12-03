@@ -9,7 +9,7 @@ each message says *why*, not *which file*, so it reads better than this list.
 
 ## 2026
 
-- **Dec 4** v0.21.7: Allow more than 100 task steps and set the limit to 0 for unlimited execution in settings or the CLI. Goal mode checks unmet criteria and resumes at step and time limits, skipping an extra model summary. Three consecutive rounds without new verified progress pause the goal. The Windows installer bundles a CLI console runtime and seeds missing configuration on first use. The portable edition preserves the installed launcher, and stale launchers show how to recover.
+- **Dec 4** v0.21.8: Allow more than 100 task steps and set the limit to 0 for unlimited execution in settings or the CLI. Goal mode checks unmet criteria and resumes at step and time limits, skipping an extra model summary. Three consecutive rounds without new verified progress pause the goal. The Windows installer bundles a CLI console runtime and seeds missing configuration on first use. The portable edition preserves the installed launcher, and stale launchers show how to recover.
 
 - **Dec 2** v0.21.2: Use the up arrow on a queued message to send it to the running task with its attachments and notes. If delivery fails, the message keeps its place in the queue.
 
