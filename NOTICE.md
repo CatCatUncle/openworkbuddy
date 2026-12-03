@@ -50,6 +50,8 @@ Required Notice: Any use not permitted by the PolyForm Noncommercial License 1.0
 Apache-2.0 的那条（echarts）要求保留它自己的 NOTICE 和许可头——我们没有改它的源码，
 安装出来的包里原样带着，这一条就算尽到了。
 
+Windows CLI 随包附带 [Node.js v22.23.5](https://nodejs.org/dist/v22.23.5/) 的官方控制台程序及完整第三方许可证，位于 `native/cli-runtime/`。
+
 桌面安装包里，mermaid 和 echarts 只带运行时真正读的那个打包好的单文件（`dist/mermaid.min.js`、`dist/echarts.js`），
 外加各自的 package.json、LICENSE 和 NOTICE。单文件里打进了它们依赖的代码（d3、cytoscape、zrender 等），
 这些依赖不再单独附带，许可证原文由打包脚本汇总写进 `node_modules/mermaid/THIRD-PARTY-LICENSES.txt`

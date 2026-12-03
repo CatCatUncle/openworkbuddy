@@ -43,13 +43,43 @@ function checkCliPrompt(home) {
   const script = path.join(home, "interactive.cmd");
   fs.writeFileSync(script, [
     "@echo off",
-    'call "%~dp0OpenWorkBuddy\\bin\\openworkbuddy.cmd" --no-mcp >"%~dp0interactive.log" 2>&1',
+    'call "%~dp0OpenWorkBuddy\\bin\\openworkbuddy.cmd" --no-mcp <CON >"%~dp0interactive.log" 2>&1',
     "exit /b %errorlevel%",
     "",
   ].join("\r\n"));
   const ps = [
     "$ErrorActionPreference = 'Stop'",
-    "$p = Start-Process -FilePath $env:ComSpec -ArgumentList '/d /c interactive.cmd' -WindowStyle Hidden -PassThru",
+    "Add-Type -Namespace OWB -Name TestConsole -MemberDefinition @'",
+    `[StructLayout(LayoutKind.Sequential)]
+    struct StartupInfo {
+      public int Size;
+      public IntPtr Reserved, Desktop, Title;
+      public int X, Y, Width, Height, Columns, Rows, Fill, Flags;
+      public short ShowWindow, ReservedSize;
+      public IntPtr ReservedData, Input, Output, Error;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct ProcessInfo { public IntPtr Process, Thread; public int ProcessId, ThreadId; }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool CreateProcess(string application, System.Text.StringBuilder command,
+      IntPtr processAttributes, IntPtr threadAttributes, bool inherit, uint flags,
+      IntPtr environment, string directory, ref StartupInfo startup, out ProcessInfo result);
+    [DllImport("kernel32.dll")]
+    static extern bool CloseHandle(IntPtr handle);
+    public static System.Diagnostics.Process Start(string cmd, string directory) {
+      var startup = new StartupInfo { Size = Marshal.SizeOf(typeof(StartupInfo)) };
+      var command = new System.Text.StringBuilder("\\\"" + cmd + "\\\" /d /c interactive.cmd");
+      const uint CreateNewConsole = 0x10;
+      ProcessInfo result;
+      if (!CreateProcess(cmd, command, IntPtr.Zero, IntPtr.Zero, false, CreateNewConsole,
+          IntPtr.Zero, directory, ref startup, out result)) {
+        throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+      }
+      try { return System.Diagnostics.Process.GetProcessById(result.ProcessId); }
+      finally { CloseHandle(result.Thread); CloseHandle(result.Process); }
+    }`,
+    "'@",
+    "$p = [OWB.TestConsole]::Start($env:ComSpec, (Get-Location).Path)",
     "try {",
     "  $until = [DateTime]::UtcNow.AddSeconds(30)",
     "  do {",
@@ -161,7 +191,7 @@ async function main() {
   const cliHome = fs.mkdtempSync(path.join(os.tmpdir(), "owb-win-cli-"));
   try {
     const { installCli, launcher } = require(path.join(appDir, "src", "desktop", "cli-install"));
-    const registered = await installCli({ appDir, executable: exe, home: cliHome,
+    const registered = await installCli({ appDir, home: cliHome,
       env: { ...process.env, OPENWORKBUDDY_INSTALL_CLI: "1", LOCALAPPDATA: cliHome }, runCommand: async () => {} });
     if (!registered.ok) throw new Error("CLI 注册失败：" + registered.reason);
     const result = cp.spawnSync(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `call "${registered.file}" --version`], {

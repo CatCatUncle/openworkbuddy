@@ -94,3 +94,4 @@ docs/Agent效率*.md
 
 # Windows 沙箱小助手的编译产物（npm run build:sandbox），装机包里那份由发版流水线现编
 native/bin/
+native/cli-runtime/

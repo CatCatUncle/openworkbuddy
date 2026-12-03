@@ -28,14 +28,19 @@ const root = path.resolve(__dirname, "..");
   assert.equal(fs.readFileSync(r.file, "utf8"), "user-owned-command");
   assert.equal((await installCli({ ...options, env: { OPENWORKBUDDY_INSTALL_CLI: "0" } })).reason, "disabled");
   assert.equal((await installCli({ ...options, appDir: HOME })).reason, "missing-entry");
+  assert.equal((await installCli({ ...options, platform: "win32" })).reason, "missing-entry");
+  const runtime = path.join(fakeApp, "native", "cli-runtime", "node.exe");
+  fs.mkdirSync(path.dirname(runtime), { recursive: true });
+  fs.writeFileSync(runtime, "");
   let command;
   r = await installCli({ ...options, platform: "win32", env: { LOCALAPPDATA: path.join(HOME, "Win O'Brien") }, runCommand: async (bin, args) => { command = { bin, args }; } });
   assert.equal(r.ok, true); assert.equal(command.bin, "powershell.exe");
   const ps = Buffer.from(command.args.at(-1), "base64").toString("utf16le");
   assert.ok(ps.includes("O''Brien") && ps.includes("'Path','User'") && ps.includes("SendMessageTimeout"));
   const cmd = fs.readFileSync(r.file, "utf8");
-  assert.ok(cmd.includes("chcp 65001") && cmd.includes("chcp %_owb_cli_cp%") && cmd.includes("ELECTRON_RUN_AS_NODE=1") && cmd.includes("%*") && !/\bcd\b/i.test(cmd));
-  assert.ok(cmd.includes('set "ELECTRON_NO_ATTACH_CONSOLE="') && cmd.includes("if not exist") && cmd.includes("installation files not found"));
+  assert.ok(cmd.includes("chcp 65001") && cmd.includes("chcp %_owb_cli_cp%") && cmd.includes("%*") && !/\bcd\b/i.test(cmd));
+  assert.ok(cmd.includes(`"${runtime}"`) && cmd.includes('set "ELECTRON_RUN_AS_NODE="'));
+  assert.ok(cmd.includes("if not exist") && cmd.includes("installation files not found"));
   assert.ok(cmd.indexOf("chcp 65001") < cmd.indexOf("if not exist"), "UTF-8 code page is active before reading installation paths");
   const portable = await installCli({
     ...options, platform: "win32", env: { LOCALAPPDATA: path.join(HOME, "Win O'Brien"), PORTABLE_EXECUTABLE_FILE: "portable.exe" },

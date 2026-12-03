@@ -70,6 +70,7 @@ async function afterPack(ctx) {
   // 任何一条都该在这里红掉，别把一个必定打不开的包签得漂漂亮亮发出去
   const gate = require("./scripts/check-package-files");
   const appDir = findAppDir(ctx);
+  copyWindowsCliRuntime(ctx, appDir);
   // mermaid / echarts 只带了单文件，被删掉的那批依赖的许可证原文汇总补写进去（核对时要查它在不在）
   require("./scripts/slim-deps").writeLicenseDigests(appDir);
   gate.assertPackComplete(appDir);
@@ -93,6 +94,18 @@ function assertSandboxHelper(ctx, appDir) {
   if (!fs.existsSync(path.join(dir, name))) throw new Error(`[打包] 包里没有沙箱小助手 native/bin/${name}：先跑 npm run build:sandbox（要装 Go）`);
   for (const f of fs.readdirSync(dir)) if (f !== name) fs.rmSync(path.join(dir, f), { force: true });
   console.log(`[打包] 沙箱小助手：native/bin/${name}`);
+}
+
+function copyWindowsCliRuntime(ctx, appDir) {
+  if (ctx.electronPlatformName !== "win32") return;
+  const arch = { 1: "x64", 3: "arm64" }[ctx.arch];
+  if (!arch) throw new Error(`[打包] Windows CLI 不支持架构 ${ctx.arch}`);
+  const source = path.join(__dirname, "native", "cli-runtime", arch);
+  const destination = path.join(appDir, "native", "cli-runtime");
+  fs.mkdirSync(destination, { recursive: true });
+  for (const filename of ["node.exe", "LICENSE"]) {
+    fs.copyFileSync(path.join(source, filename), path.join(destination, filename));
+  }
 }
 
 async function adhocSign(ctx) {

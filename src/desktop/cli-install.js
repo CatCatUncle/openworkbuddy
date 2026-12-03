@@ -19,8 +19,7 @@ function launcher({ platform, executable, cli, dataHome }) {
       "chcp 65001 >nul",
       `if not exist "${exe}" goto missing`,
       `if not exist "${entry}" goto missing`,
-      'set "ELECTRON_NO_ATTACH_CONSOLE="',
-      'set "ELECTRON_RUN_AS_NODE=1"',
+      'set "ELECTRON_RUN_AS_NODE="',
       'set "OPENWORKBUDDY_PACKAGED_CLI=1"',
       `if not defined OPENWORKBUDDY_HOME set "OPENWORKBUDDY_HOME=${dataHome ? batchQuote(dataHome) : "%USERPROFILE%\\OpenWorkBuddy"}"`,
       `"${exe}" "${entry}" %*`,
@@ -49,12 +48,13 @@ async function installCli({ appDir, dataHome, executable = process.execPath, pla
   // must not replace the registered command from a permanent installation.
   if (platform === "win32" && env.PORTABLE_EXECUTABLE_FILE) return { ok: false, reason: "portable" };
   const cli = path.join(appDir, "cli.js");
-  if (!fs.existsSync(cli) || !fs.existsSync(executable)) return { ok: false, reason: "missing-entry" };
+  const runtime = platform === "win32" ? path.join(appDir, "native", "cli-runtime", "node.exe") : executable;
+  if (!fs.existsSync(cli) || !fs.existsSync(runtime)) return { ok: false, reason: "missing-entry" };
   const bin = platform === "win32"
     ? path.join(env.LOCALAPPDATA || path.join(home, "AppData", "Local"), "OpenWorkBuddy", "bin")
     : path.join(home, ".local", "bin");
   const file = path.join(bin, platform === "win32" ? "openworkbuddy.cmd" : "openworkbuddy");
-  const text = launcher({ platform, executable, cli, dataHome });
+  const text = launcher({ platform, executable: runtime, cli, dataHome });
   let previous = "";
   try {
     const st = fs.lstatSync(file);

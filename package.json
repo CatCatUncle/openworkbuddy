@@ -1,6 +1,6 @@
 {
   "name": "openworkbuddy",
-  "version": "0.21.4",
+  "version": "0.21.5",
   "description": "OpenWorkBuddy — 本机优先的 AI 办公工作台（自然语言下任务，AI 自主规划执行，交付 PPT/Word/Excel 等成果文件）",
   "type": "commonjs",
   "main": "electron-main.js",
@@ -23,7 +23,7 @@
     "icons": "bash scripts/make-icons.sh",
     "dist:mac": "CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --config electron-builder.config.js --mac --publish never",
     "build:sandbox": "node scripts/build-sandbox.js",
-    "dist:win": "electron-builder --config electron-builder.config.js --win --publish never",
+    "dist:win": "node scripts/build-win-cli.js && electron-builder --config electron-builder.config.js --win --publish never",
     "pack": "CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --config electron-builder.config.js --dir"
   },
   "dependencies": {
