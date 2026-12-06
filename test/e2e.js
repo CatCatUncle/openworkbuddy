@@ -16073,6 +16073,8 @@ async function testConversationEdits() {
     assert.deepStrictEqual(branch.transcript, source.transcript.slice(0, 2));
     assert.deepStrictEqual(branch.history.map(m => m.content || m.text), ["第一问", "第一答"]);
     assert(!branch.engine_sessions && !branch.imported && !branch.dir);
+    const catalog = (await request("GET", "/api/sessions")).json.sessions;
+    assert.strictEqual(catalog.find(row => row.id === sid)?.created_at, branch.created_at);
     assert.deepStrictEqual(read(sourcePath), source, "分支不能写回来源对话");
     assert.strictEqual((await request("DELETE", original + "/reply", { turn: 1, at: "stale" })).status, 409);
     assert.strictEqual((await request("DELETE", original + "/reply", { turn: 1, at: stamp })).status, 200);

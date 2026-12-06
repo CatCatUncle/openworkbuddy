@@ -4227,7 +4227,7 @@ function testHistI18n() {
   const server = fs.readFileSync(path.join(root, "server.js"), "utf8");
   ok("重命名保留在任务菜单，顶栏没有重复入口", !/id="session-rename"/.test(html) && /act === "rename"/.test(app02), "重命名入口位置不符合当前设计");
   ok("顶栏不再占用空间显示日期", !/id="session-date"/.test(html), "日期标签仍在顶栏");
-  ok("旧会话日期取首条消息或存量时间兜底", /created_at: firstUserAt \|\| s\.created_at \|\| s\.updated_at/.test(server), "服务端没有提供兼容旧会话的创建日期");
+  ok("旧会话日期取首条消息或存量时间兜底", /created_at: (?:\(s\.branch_from && s\.created_at\) \|\| )?firstUserAt \|\| s\.created_at \|\| s\.updated_at/.test(server), "服务端没有提供兼容旧会话的创建日期");
   ok("预览对应当前任务成果时用任务名、日期和文件名显示", /activeTask\.dir/.test(app01) && /activeTask\.title/.test(app01) && /normalizedName\.slice\(taskPrefix\.length\)/.test(app01), "预览标题没有关联会话名与成果目录");
   // 源码里真这么拼：措辞改了这边当场红，词典跟着改
   for (const frag of ["\"已置顶\"", "`${d.getMonth() + 1}月${d.getDate()}日`", "产出过 ${s.files} 个文件", "`${on ? \"没置顶上\" : \"没取消掉\"}：${err}`"]) {
