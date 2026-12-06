@@ -851,7 +851,7 @@ const SETTING_CATS = [
   ["trace", "执行追踪", "activity"],
   ["ops", "运行状况", "bar-chart"],
   ["data", "数据", "database"],
-  ["im", "助理设置", "smartphone"],
+  ["im", "消息渠道", "smartphone"],
   ["browser", "浏览器", "globe"],
   ["about", "关于", "info"],
 ];
@@ -4700,7 +4700,7 @@ function wsChip(c, offTxt) {
   return [c.state === "failed" ? "err" : "warn", WS_STATE_TXT[c.state] || c.state || "未启动"];
 }
 const IM_CHANNELS = [
-  { key: "feishu", grp: "chat", icon: "bird", name: "飞书", sub: "长连接 · 无需公网", path: "feishu", src: "feishu",
+  { key: "feishu", grp: "chat", icon: "bird", name: "飞书机器人", sub: "在飞书里发任务 · 无需公网", path: "feishu", src: "feishu",
     newapp: true, // 一键新建应用：连 App ID / Secret 都不用手打
     paste: { hint: "从飞书开放平台「凭证与基础信息」整页复制粘过来就行，不用一个字段一个字段抠", parse: parseFeishuCreds },
     fields: [["app_id", "App ID"], ["app_secret", "App Secret", "password"], ["notify_target", "通知接收 ID（可选，ou_ 用户 / oc_ 会话）", "", "opt"], ["verification_token", "Verification Token（可选，仅旧回调模式）", "", "opt"]],
@@ -4756,13 +4756,181 @@ const IM_CHANNELS = [
       const n = (get("smtp", "allow_to") || "").split(/[,;\s\n]+/).filter(Boolean).length;
       return ["ok", n ? `已配置 · 白名单 ${n} 条` : "已配置 · 不限收件人"];
     } },
-  { key: "feishu_me", grp: "lark", icon: "id-card", name: "飞书本人身份", sub: "AI 以你的身份读日历 / 云文档 / 邮件", lark: true, noConn: true,
+  { key: "feishu_me", grp: "lark", icon: "id-card", name: "飞书个人授权", sub: "授权访问你的日历、云文档和邮件", lark: true, noConn: true,
     help: ["本机装 lark-cli：npx @larksuite/cli@latest install", "用上面飞书卡的 App ID / App Secret 绑定，再扫码授权你本人", "授权后 AI 能用 lark-cli 查你的日历、读写云文档、收发邮件"] },
   { key: "feishu_doc", grp: "lark", icon: "file-text", name: "飞书云文档", sub: "AI 直接把结果写成云文档", path: "feishu", src: "feishu",
     fields: [["doc_app_id", "云文档 App ID（留空 = 沿用飞书机器人凭证）", "", "opt"], ["doc_app_secret", "云文档 App Secret", "password", "opt"]],
     help: ["机器人应用本身开通 docx:document 权限就够，这里可以留空", "只有云文档想走另一个应用时才单独填一组凭证"],
     status: (_st, get) => (get("feishu_doc", "doc_app_id") ? ["ok", "独立凭证"] : ["off", "沿用机器人凭证"]) },
 ];
+
+const IM_CONNECTION_TYPES = ["feishu", "wechat_ilink", "wecom_app"];
+
+function mountImConnections(host) {
+  const types = IM_CHANNELS.filter(c => IM_CONNECTION_TYPES.includes(c.key));
+  const list = host.querySelector("[data-im-connections]");
+  const bindingForm = host.querySelector("[data-im-add]");
+  const notice = host.querySelector("[data-im-notice]");
+  const endpoint = "/im/connections";
+  const label = (c, name) => name === c.name ? c.name : `${c.name} · ${name}`;
+  async function request(url, method = "GET", body, signal) {
+    const r = await fetch(url, { method, signal,
+      ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
+    const data = await r.json();
+    if (!r.ok || !data.ok) throw new Error(data.error || I18N.t("请求失败"));
+    return data;
+  }
+  function paint(record) {
+    const c = types.find(type => type.key === record.type);
+    if (!c || !/^[0-9a-f]{24}$/.test(record.id)) return;
+    const url = endpoint + "/" + record.id;
+    const card = document.createElement("details");
+    card.className = "im-binding";
+    const fields = (c.fields || []).filter(([key]) => key !== "notify_target")
+      .map(([key, title, type, optional]) => [key, title, key === "verification_token" || key === "token" ? "password" : type, optional]);
+    card.innerHTML = `<summary>
+        <span class="im-binding-name">${ic(c.icon)} <b data-binding-title>${esc(label(c, record.name))}</b></span>
+        <span class="im-st off" data-binding-status><i class="dot"></i><em></em></span>
+      </summary>
+      <form class="im-binding-body">
+        <label>连接名称<input name="bindingName" required maxlength="60" value="${esc(record.name)}"></label>
+        ${fields.map(([key, title, type, optional]) => `<label>${esc(title)}<input name="${key}" type="${type || "text"}"
+          value="${esc(record.settings?.[key] || "")}" ${optional === "opt" ? "" : "required"} autocomplete="off" spellcheck="false"></label>`).join("")}
+        ${c.groupPolicy ? `<label>群聊响应方式<select name="group_reply_mode">
+          <option value="mention">仅 @ 机器人（推荐）</option><option value="all">群内所有消息</option></select></label>` : ""}
+        ${record.callback ? `<label class="im-binding-callback">专属回调地址<input readonly value="${esc(location.origin + record.callback)}" data-binding-callback>
+          <small>${c.key === "wecom_app" ? "在企业微信后台填写公网 HTTPS 地址，保留这条回调路径。" : "飞书长连接无需填回调地址，使用事件回调时才需要。"} </small></label>` : ""}
+        ${c.qr ? `<img class="im-binding-qr" alt="微信登录二维码" hidden>` : ""}
+        <div class="im-binding-actions">
+          <button class="btn-brand" type="submit">保存连接</button>
+          ${c.qr ? `<button class="btn-plain" type="button" data-binding-qr>扫码连接</button><button class="btn-plain" type="button" data-binding-disconnect>断开微信</button>`
+            : `<button class="btn-plain" type="button" data-binding-test>测试连接</button>`}
+          <button class="btn-plain" type="button" data-binding-remove>移除连接</button>
+        </div><div class="d" role="status" data-binding-message></div>
+      </form>`;
+    const form = card.querySelector("form");
+    const status = card.querySelector("[data-binding-status]");
+    const message = card.querySelector("[data-binding-message]");
+    const qrImage = card.querySelector(".im-binding-qr");
+    const disconnect = card.querySelector("[data-binding-disconnect]");
+    let poll = null;
+    const say = (text) => { message.textContent = I18N.t(text); };
+    const credentials = () => Object.fromEntries(fields.map(([key]) => [key, form.elements.namedItem(key).value]));
+    if (c.groupPolicy) form.elements.namedItem("group_reply_mode").value = record.settings?.group_reply_mode === "all" ? "all" : "mention";
+    const updateStatus = (value) => {
+      const [color, text] = c.status({ [c.key]: value });
+      status.className = "im-st " + color;
+      status.querySelector("em").textContent = I18N.t(text);
+      if (disconnect) disconnect.hidden = !value?.configured;
+    };
+    const updateCard = (next) => {
+      record = next;
+      card.querySelector("[data-binding-title]").textContent = label(c, next.name);
+      updateStatus(next.status);
+    };
+    const save = async () => {
+      const settings = credentials();
+      if (c.groupPolicy) settings.group_reply_mode = form.elements.namedItem("group_reply_mode").value;
+      const name = form.elements.namedItem("bindingName").value;
+      const data = await request(url, "PATCH", { name, ...(c.qr ? {} : { settings }) });
+      updateCard(data.connection);
+      for (const [key, , type] of fields) if (type === "password") form.elements.namedItem(key).value = data.connection.settings[key] || "";
+      refreshImStatus();
+    };
+    const execute = async (action) => {
+      if (form.inert) return;
+      form.inert = true;
+      try { await action(); } catch (e) { say(e.message); }
+      finally { form.inert = false; }
+    };
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      void execute(async () => { await save(); say("已保存"); });
+    };
+    const test = card.querySelector("[data-binding-test]");
+    if (test) test.onclick = () => {
+      if (!form.reportValidity()) return;
+      void execute(async () => {
+        await save();
+        say("测试中…");
+        const result = await request(url + c.test.url.slice(3), "POST", c.test.body || {});
+        if (c.key === "feishu") updateStatus({ configured: true, ws: result.ws || {} });
+        say(c.test.ok(result));
+        refreshImStatus();
+      });
+    };
+    const cancelScan = () => { poll?.abort(); poll = null; if (qrImage) qrImage.hidden = true; };
+    if (qrImage) {
+      card.querySelector("[data-binding-qr]").onclick = async () => {
+        cancelScan();
+        const ctl = poll = new AbortController();
+        say("正在取二维码…");
+        try {
+          const qr = await request(url + "/wechat/qrcode", "POST", null, ctl.signal);
+          if (!qr.image) throw new Error("二维码渲染失败");
+          qrImage.src = qr.image;
+          qrImage.hidden = false;
+          say("请用要绑定的微信扫码，并在手机上确认");
+          while (card.open && card.getClientRects().length && !ctl.signal.aborted) {
+            const data = await request(url + "/wechat/qrcode-status?qrcode=" + encodeURIComponent(qr.qrcode), "GET", null, ctl.signal);
+            if (data.status === "confirmed") { updateStatus(data.ilink); say("已扫码，正在连接"); refreshImStatus(); return; }
+            if (data.status === "expired") { say("二维码已过期，请重新扫码"); return; }
+            if (data.status === "scaned") say("已扫码，请在手机上点确认");
+            await new Promise(resolve => setTimeout(resolve, 500));
+          }
+        } catch (e) { if (!ctl.signal.aborted) say(e.message); }
+        finally { if (poll === ctl) cancelScan(); }
+      };
+      disconnect.onclick = () => void execute(async () => {
+        if (!(await askConfirm({ title: "断开这个微信？", ok: "断开微信", danger: true }))) return;
+        cancelScan();
+        const data = await request(url + "/wechat/disconnect", "POST");
+        updateStatus(data.ilink);
+        say("已断开");
+        refreshImStatus();
+      });
+      card.addEventListener("toggle", () => { if (!card.open) cancelScan(); });
+    }
+    card.querySelector("[data-binding-remove]").onclick = () => void execute(async () => {
+      if (!(await askConfirm({ title: "移除这个连接？", hint: record.name, ok: "移除连接", danger: true }))) return;
+      cancelScan();
+      await request(url, "DELETE");
+      card.remove();
+      refreshImStatus();
+      bindingForm.elements.namedItem("type").focus();
+    });
+    card.dataset.binding = record.id;
+    updateStatus(record.status);
+    list.appendChild(card);
+    return card;
+  }
+
+  bindingForm.onsubmit = async (e) => {
+    e.preventDefault();
+    const button = bindingForm.querySelector("button");
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      const data = await request(endpoint, "POST", {
+        type: bindingForm.elements.namedItem("type").value, name: bindingForm.elements.namedItem("name").value,
+      });
+      bindingForm.reset();
+      const card = paint(data.connection);
+      if (card) {
+        card.open = true;
+        card.querySelector("summary").focus();
+      }
+      notice.textContent = "";
+    } catch (e) { notice.textContent = e.message; }
+    finally { button.disabled = false; }
+  };
+  bindingForm.querySelector("button").disabled = true;
+  request(endpoint).then((data) => {
+    for (const record of data.connections) paint(record);
+    notice.textContent = "";
+  }).catch((e) => { notice.textContent = e.message; })
+    .finally(() => { bindingForm.querySelector("button").disabled = false; });
+}
 
 async function renderImPane(pane, s) {
   // 成员：读写的是他自己那一份（/im/my/*），密钥回来是打码的，原样存回去不会冲掉真值
@@ -4842,10 +5010,19 @@ async function renderImPane(pane, s) {
   const sec = (title, desc, inner) => `<section class="im-sec"><div class="im-sec-h"><b>${title}</b><span>${desc}</span></div><div class="im-grid">${inner}</div></section>`;
   pane.innerHTML = `
     ${mine ? `<div class="d" style="font-size:13px;margin-bottom:10px">这里绑的是你自己的：消息按你的账号跑，结果只推给你</div>` : ""}
-    ${sec("远程指挥", "在这些 IM 里私聊或 @机器人 就能下任务，结果回到聊天里", grp("chat"))}
+    ${sec("消息接收与回复", "在飞书、微信或企业微信发任务，结果回到原聊天", grp("chat"))}
+    <section class="im-sec" id="im-extra">
+      <div class="im-sec-h"><b>添加更多连接</b><span>同一渠道可以绑定多个账号或应用</span></div>
+      <div class="im-bindings" data-im-connections></div>
+      <form class="im-binding-add" data-im-add>
+        <label>渠道<select name="type">${IM_CHANNELS.filter(c => IM_CONNECTION_TYPES.includes(c.key)).map(c => `<option value="${c.key}">${esc(c.name)}</option>`).join("")}</select></label>
+        <label>连接名称<input name="name" placeholder="例如：销售部飞书" maxlength="60" required></label>
+        <button class="btn-brand" type="submit">添加连接</button>
+      </form><div class="d" role="status" data-im-notice></div>
+    </section>
     ${sec("结果推送", "只出不进：任务和定时任务跑完自动推一份", grp("push"))}
     ${sec("发邮件", "AI 把写好的报告、做好的文件直接发到对方邮箱——出门之前一律弹给你过目", grp("mail"))}
-    ${mine ? "" : sec("飞书增强", "让 AI 以你本人身份操作飞书、直接生成云文档", grp("lark"))}
+    ${mine ? "" : sec("办公授权", "访问你授权的飞书办公资源", grp("lark"))}
     ${sec("上下文管理", "IM 会话带多久的历史、什么时候另起一段", `
       <div class="im-card im-card-static packed">
         <div class="im-card-h" role="button" tabindex="0" aria-expanded="false" data-activate="1" title="点一下展开 / 收起"><span class="ic">${ic("timer")}</span><div class="tt"><b>闲置自动开新会话</b><span>太久没聊，下一条不再带旧上下文</span></div><i class="im-ar" aria-hidden="true"></i></div>
@@ -5162,6 +5339,7 @@ async function renderImPane(pane, s) {
 
   refreshStatus(true);
   loadSess();
+  mountImConnections(pane.querySelector("#im-extra"));
   if (!mine) renderLarkQr(pane);
 }
 

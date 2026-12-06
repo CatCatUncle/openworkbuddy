@@ -130,6 +130,14 @@ console.log("\n⑥ 分数一样时，新的排前面");
   const a = { id: "a", title: "周报", digest: "", files: [], at: 1 };
   const b = { id: "b", title: "周报", digest: "", files: [], at: 999 };
   eq(S.rank([a, b], "周报")[0].id, "b", "同样贴题的两条，给刚干过的那条——人要的几乎总是它");
+  const reads = new Map();
+  const many = Array.from({ length: 80 }, (_, at) => ({
+    id: String(at), at, title: "周报",
+    get digest() { reads.set(at, (reads.get(at) || 0) + 1); return "会议安排"; },
+  }));
+  const top = S.rank(many, "周报", { limit: 4 });
+  eq(top.map(h => h.id).join(","), "79,78,77,76", "大量同分命中仍按时间排序");
+  eq([...reads.values()].filter(n => n > 1).length, 4, "★只给返回的 4 条命中生成片段★");
 }
 
 console.log("\n⑦ 命中片段：给的是下标不是 HTML，而且不跨行");
@@ -216,9 +224,9 @@ console.log("\n⑬ 侧栏：打字立刻筛、慢一拍去问服务端、失败�
   const src = fs.readFileSync(path.join(ROOT, "public", "js", "app-02.js"), "utf8");
   ok(/\/api\/sessions\/search/.test(src), "★侧栏真的去问了服务端★");
   ok(/setTimeout\(async \(\) => \{[\s\S]{0,400}?sessions\/search/.test(src), "去问之前防抖，不是每敲一个键就发一次");
-  ok(/renderHistory\(\); histSearchSoon\(\)/.test(src), "★本地筛标题先出，不等网络★ 等网络的话，打字时列表是空的，空列表看起来跟「没搜到」一模一样");
+  ok(/histHits = null;[\s\S]{0,160}?renderHistory\(\);[\s\S]{0,120}?setTimeout/.test(src), "★新关键词先筛标题，再去查正文★");
   ok(/seq !== histSeq/.test(src), "★回来的结果对序号★ 打字快的时候后发的先到，不对的话列表会跳回上一个词的结果");
-  ok(/histHits = null;\s*\/\/ 兜回本地/.test(src), "★搜挂了退回本地筛标题★ 而不是摆一张空列表");
+  ok(/histQuery && histErr/.test(src), "★正文检索失败，有本地结果也显示错误★");
   ok(/histErr/.test(src) && /正文检索没连上/.test(src), "★挂了就说挂了★ 拿「没搜到」糊过去的话，那是两件事说成一件");
   ok(/hwhy/.test(src) && /hsnip/.test(src), "每条命中都带「为什么是它」和命中片段");
   ok(/<mark>/.test(src), "命中那几个字高亮出来");

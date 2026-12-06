@@ -95,14 +95,23 @@ function normalize(text) {
 }
 /** 中文没有空格分词，二元组是零依赖下最稳的召回单位（跟 memory.js 同一套口径） */
 function bigrams(text) {
-  const s = normalize(text);
+  return gramsOf(normalize(text));
+}
+function gramsOf(s) {
   const g = new Set();
   for (let i = 0; i < s.length - 1; i++) g.add(s.slice(i, i + 2));
   return g;
 }
 function keywordScore(qGrams, text) {
   if (!qGrams || !qGrams.size) return 0;
-  const g = bigrams(text);
+  const normalized = normalize(text);
+  // 短词能快速排除无重合的摘要，省下为整段正文分配二元组集合的开销。
+  if (qGrams.size <= 8) {
+    let found = false;
+    for (const gram of qGrams) if (normalized.includes(gram)) { found = true; break; }
+    if (!found) return 0;
+  }
+  const g = gramsOf(normalized);
   if (!g.size) return 0;
   let hit = 0;
   for (const x of g) if (qGrams.has(x)) hit++;
@@ -175,15 +184,16 @@ function rank(rows, q, o = {}) {
     const score = (lit ? LIT_BAND + lit : 0) + 0.5 * kw + 0.8 * (vec >= vecMin ? vec : 0);
     if (!lit && kw < kwMin && vec < vecMin) continue;  // 一种都没沾上就别硬凑，凑出来的每一条都是让人多点一次
     const why = inTitle ? WHY.title : inFile ? WHY.file : inBody ? WHY.body : (vec >= vecMin && vec * 0.8 >= kw * 0.5 ? WHY.vec : WHY.kw);
-    hits.push({
-      id: r.id, row: r, score, why,
-      lit, kw: Math.round(kw * 1000) / 1000, vec: Math.round(vec * 1000) / 1000,
-      snippet: snippet(inTitle ? digest : (inFile ? files : digest), inTitle ? "" : w),
-    });
+    hits.push({ id: r.id, row: r, score, why, lit, kw, vec });
   }
   // 分数一样就新的在前：同样贴题的两条，人要的几乎总是刚干过的那条
   hits.sort((a, b) => (b.score - a.score) || (Number(b.row.at || 0) - Number(a.row.at || 0)));
-  return hits.slice(0, limit);
+  return hits.slice(0, limit).map((h) => ({
+    ...h,
+    kw: Math.round(h.kw * 1000) / 1000,
+    vec: Math.round(h.vec * 1000) / 1000,
+    snippet: snippet(h.why === WHY.file ? h.row.files.join(" ") : h.row.digest, h.why === WHY.title ? "" : w),
+  }));
 }
 
 /** 搜完之后跟人交代一句实话：这次是靠什么找的，没靠上的那部分为什么没靠上 */

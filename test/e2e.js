@@ -5769,7 +5769,7 @@ function testImSessionStore() {
   assert(/setInterval\(\(\) => \{ if \(!document\.hidden\) refreshImStatus\(\); \}, 15000\);/.test(a01Im), "IM 状态轮询没按窗口可见性收着");
   assert(/visibilitychange[\s\S]{0,120}refreshImStatus\(\)/.test(a01Im), "切回窗口没有立刻补一次 IM 状态");
   const app05 = fs.readFileSync(path.join(__dirname, "..", "public", "js", "app-05.js"), "utf8");
-  assert(app05.includes("const IM_CHANNELS = [") && app05.includes("远程指挥") && app05.includes("结果推送") && app05.includes("上下文管理"), "助理设置页没按分区渲染");
+  assert(app05.includes("const IM_CHANNELS = [") && app05.includes("消息接收与回复") && app05.includes("添加更多连接") && app05.includes("结果推送") && app05.includes("上下文管理"), "消息渠道设置页没按分区渲染");
   assert(app05.includes("取消连接") && app05.includes("确认断开？"), "取消连接没有两步确认");
   assert(!/<div class="card-item">\s*<div class="t">飞书机器人/.test(app05), "旧版平铺的飞书说明块还在");
   const html = fs.readFileSync(path.join(__dirname, "..", "public", "index.html"), "utf8");
@@ -10228,6 +10228,7 @@ async function main() {
   testCollectSources();
   testJsonStore();
   testImSessionStore();
+  await testConversationEdits();
   testAccountStore();
   testCreditsGate();
   testCachedLedger();
@@ -16018,6 +16019,80 @@ async function testImInboundMedia() {
   console.log("✅ IM 收附件：四渠道真下载 · 补扩展名/不覆盖/挡穿越/限大小 · CDN 密文解得开 · 认不出的类型也留一句话");
 }
 
+async function testConversationEdits() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "owb-chat-edits-"));
+  const stamp = new Date().toISOString();
+  const sessionDir = path.join(home, "data", "sessions");
+  const sourcePath = path.join(sessionDir, "s_original.json");
+  const source = {
+    title: "材料讨论", user: "owner", project: "工作", lane: "office",
+    history: [{ role: "user", content: "含后续回复的旧压缩摘要" }],
+    engine_sessions: { codex: "original-thread" },
+    imported: { source: "codex", id: "original-thread" },
+    transcript: [
+      { type: "user", text: "第一问" },
+      { type: "assistant", events: [{ type: "text", delta: "第一答" }] },
+      { type: "user", text: "第二问", at: stamp },
+      { type: "assistant", at: stamp, events: [
+        { type: "text", delta: "将被删除的第二答" },
+        { type: "interject", interjectId: "note-1", text: "我补充的材料" },
+      ] },
+      { type: "user", text: "第三问" },
+      { type: "assistant", events: [{ type: "text", delta: "第三答" }] },
+    ],
+  };
+  fs.mkdirSync(sessionDir, { recursive: true });
+  fs.writeFileSync(sourcePath, JSON.stringify(source));
+  fs.writeFileSync(path.join(home, "data", "users.json"), JSON.stringify({
+    users: [{ username: "owner", role: "admin" }, { username: "other", role: "member" }],
+    tokens: { t_owner: { user: "owner", at: Date.now() }, t_other: { user: "other", at: Date.now() } },
+  }));
+  const boot = bootRealServer({ OPENWORKBUDDY_HOME: home, OPENWORKBUDDY_DATA_DIR: path.join(home, "data") });
+  let passed = false;
+  try {
+    const { up, port, why } = await boot.wait();
+    assert(up, why);
+    const request = async (method, url, body, actor = "owner") => {
+      const resp = await fetch(`http://127.0.0.1:${port}` + url, {
+        method, headers: { "content-type": "application/json", ...(actor ? { cookie: "openworkbuddy_token=t_" + actor } : {}) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      return { status: resp.status, json: await resp.json() };
+    };
+    const original = "/api/session/s_original";
+    assert.strictEqual((await request("POST", original + "/branch", { turn: 0, at: "" }, "")).status, 401);
+    assert.strictEqual((await request("POST", original + "/branch", { turn: 0, at: "" }, "other")).status, 403);
+    assert.strictEqual((await request("DELETE", original + "/reply", { turn: 1, at: stamp }, "other")).status, 403);
+    const { status, json } = await request("POST", original + "/branch", { turn: 0, at: "" });
+    assert.strictEqual(status, 201, JSON.stringify(json));
+    const sid = json.session.id;
+    assert.notStrictEqual(sid, "s_original");
+    const branchPath = path.join(sessionDir, sid + ".json");
+    const read = (p) => JSON.parse(fs.readFileSync(p, "utf8"));
+    const branch = read(branchPath);
+    assert.deepStrictEqual(branch.transcript, source.transcript.slice(0, 2));
+    assert.deepStrictEqual(branch.history.map(m => m.content || m.text), ["第一问", "第一答"]);
+    assert(!branch.engine_sessions && !branch.imported && !branch.dir);
+    assert.deepStrictEqual(read(sourcePath), source, "分支不能写回来源对话");
+    assert.strictEqual((await request("DELETE", original + "/reply", { turn: 1, at: "stale" })).status, 409);
+    assert.strictEqual((await request("DELETE", original + "/reply", { turn: 1, at: stamp })).status, 200);
+    const edited = read(sourcePath);
+    assert(edited.transcript[3].deleted);
+    assert.deepStrictEqual(edited.history.map(m => m.content || m.text), ["第一问", "第一答", "第二问", "我补充的材料", "第三问", "第三答"]);
+    assert(!edited.engine_sessions && edited.conversation_edited);
+    assert.strictEqual((await request("DELETE", original + "/reply", { turn: 1, at: stamp })).status, 409);
+    assert.deepStrictEqual((await request("GET", original)).json.transcript, edited.transcript);
+    assert.strictEqual((await request("DELETE", "/api/session/" + sid, { trash_files: false })).status, 200);
+    assert(!fs.existsSync(branchPath));
+    assert.deepStrictEqual(read(sourcePath), edited, "删除分支只影响分支");
+    passed = true;
+    console.log("✓ 对话分支与删除回复：归属、旧记录、历史上下文、过期锚点和独立删除");
+  } finally {
+    boot.child.kill();
+    await dropTempHome(home, passed, boot.child);
+  }
+}
+
 /**
  * IM 凭证不许被空输入冲掉。
  *
@@ -16045,11 +16120,11 @@ async function testImCredentialGuard() {
   const child = booted.child;
   const { up, port, why: bootWhy } = await booted.wait();
 
-  const req = (method, p, body) => new Promise((resolve) => {
+  const req = (method, p, body, signedIn = true) => new Promise((resolve) => {
     const data = body === undefined ? null : JSON.stringify(body);
     const r = http.request({
       host: "127.0.0.1", port, path: p, method,
-      headers: { Cookie: "openworkbuddy_token=" + token, ...(data ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data) } : {}) },
+      headers: { ...(signedIn ? { Cookie: "openworkbuddy_token=" + token } : {}), ...(data ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data) } : {}) },
     }, (res) => {
       let b = "";
       res.on("data", (c) => (b += c));
@@ -16103,6 +16178,20 @@ async function testImCredentialGuard() {
     assert.deepStrictEqual(st.json.feishu.missing, ["App Secret"],
       "没点名缺哪半边，用户只能看见「未连接」瞎猜：" + JSON.stringify(st.json.feishu.missing));
     assert(!JSON.stringify(st.json).includes("cli_e2e0001"), "状态接口把 App ID 原样吐出来了，日志/截图会泄露");
+
+    const connections = "/im/connections";
+    assert.strictEqual((await req("GET", connections, undefined, false)).code, 401);
+    const one = await req("POST", connections, { type: "feishu", name: "回调一" });
+    const two = await req("POST", connections, { type: "feishu", name: "回调二" });
+    assert.strictEqual(one.code, 201, one.body);
+    assert.strictEqual(two.code, 201, two.body);
+    assert.notStrictEqual(one.json.connection.callback, two.json.connection.callback);
+    const first = connections + "/" + one.json.connection.id;
+    assert.strictEqual((await req("PATCH", first, { settings: { verification_token: "e2e-callback" } })).code, 200);
+    const check = await req("POST", one.json.connection.callback, { type: "url_verification", challenge: "digest", token: "e2e-callback" }, false);
+    assert.strictEqual(check.json?.challenge, "digest", check.body);
+    assert.strictEqual((await req("DELETE", first)).code, 200);
+    assert.deepStrictEqual((await req("GET", connections)).json.connections.map(c => c.name), ["回调二"]);
 
     console.log("✅ IM 凭证保护：空输入冲不掉已存凭证（飞书断连的真因）· 取消连接真能清 · 只填一半时点名缺哪个");
   } finally {

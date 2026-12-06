@@ -1480,6 +1480,8 @@ function openPageView(kind) {
   closeChatSearch(false);
   const searchButton = document.getElementById("search-conversation");
   if (searchButton) searchButton.hidden = true;
+  const deleteButton = document.getElementById("delete-conversation");
+  if (deleteButton) deleteButton.hidden = true;
   const v = PAGE_VIEWS[kind];
   if (!v) return;
   releaseSheetDocuments(chatCol);
@@ -1562,7 +1564,7 @@ async function renderAssistPage() {
   const il = s.wechat_ilink || { configured: false, state: "off" };
   const ilOk = il.configured && il.state === "connected";
   const chip = (icon, name, cls, st) =>
-    `<span class="im-chip"><span class="dot ${cls}"></span>${ic(icon)} ${name}${st ? " · " + st : ""}</span>`;
+    `<span class="im-chip"><span class="dot ${cls}"></span>${ic(icon)} ${esc(name)}${st ? " · " + esc(st) : ""}</span>`;
   // 官方的顶栏只列「已连接」的通道，没配的不刷存在感（要配去齿轮里配）
   const rows = [
     ["bird", "飞书", f.configured, fOk, WS_STATE_TXT[f.ws.state] || f.ws.state],
@@ -1572,6 +1574,13 @@ async function renderAssistPage() {
     ["megaphone", "公众号", (s.wechat_mp || {}).configured, wxChip(s.wechat_mp)[0] !== "err" && (s.wechat_mp || {}).configured, wxChip(s.wechat_mp)[1]],
     ["briefcase", "企微群推送", s.wecom.configured, s.wecom.configured, "推送已配"],
   ];
+  const icons = { feishu: "bird", wechat_ilink: "message-square", wecom_app: "building-2" };
+  for (const c of s.connections || []) {
+    const status = c.status || {};
+    const state = c.type === "feishu" ? status.ws?.state : status.state;
+    rows.push([icons[c.type], c.name, status.configured, imConnectionOnline(c),
+      c.type === "wecom_app" ? wxChip(status)[1] : WS_STATE_TXT[state] || state || "未连接"]);
+  }
   const conn = rows.filter((r) => r[2]);
   page.innerHTML = `
     <div class="im-head">
@@ -1670,7 +1679,7 @@ function renderAssistFeed(log) {
   feed.innerHTML = n
     ? log.slice().reverse().map(m => {
         if (m.dir === "error") return `<div class="im-b error">${ic("triangle-alert")} ${esc(m.text)}</div>`;
-        const meta = `${CH_TXT[m.channel] || m.channel} · ${m.dir === "in" ? "用户" : "助理"} · ${m.ts.slice(11, 19)}`;
+        const meta = esc([CH_TXT[m.channel] || m.channel, m.connection, m.dir === "in" ? "用户" : "助理", m.ts.slice(11, 19)].filter(Boolean).join(" · "));
         if (m.dir === "in") {
           return `<div class="im-row usr"><div class="im-col" style="text-align:right"><div class="m">${meta}</div><div class="im-b usr">${esc(m.text)}</div></div><div class="im-ava">${ic(CH_ICON[m.channel] || "link")}</div></div>`;
         }

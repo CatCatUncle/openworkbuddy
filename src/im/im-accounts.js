@@ -175,7 +175,21 @@ function createImAccounts({ makeInstance, problemOf = () => "", canOwn = () => t
     ent.inst.router(req, res, next);
   });
 
-  return { router, boot, ensure, drop, has: (u) => live.has(u), _internals: { live, load, save, fileOf, hasAnyChannel, stop: () => clearInterval(sweep) } };
+  function storedIms() {
+    if (!fs.existsSync(dir)) return [];
+    const ims = [];
+    for (const file of fs.readdirSync(dir)) {
+      if (!file.endsWith(".json") || file.includes(".feishu-")) continue;
+      try {
+        const rec = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"));
+        if (rec?.owner && fileOf(rec.owner) === path.join(dir, file)) ims.push(live.get(rec.owner)?.rec.im || rec.im);
+      } catch {}
+    }
+    return ims;
+  }
+
+  const imOf = (owner) => live.get(owner)?.rec.im || load(owner).im;
+  return { router, boot, ensure, drop, storedIms, imOf, has: (u) => live.has(u), _internals: { live, load, save, fileOf, hasAnyChannel, stop: () => clearInterval(sweep) } };
 }
 
 module.exports = { createImAccounts, hasAnyChannel };

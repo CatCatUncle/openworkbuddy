@@ -27,6 +27,9 @@ const express = require("express");
 const notify = require(mod("notify"));
 const { createImRouter } = require(mod("im"));
 const { createImAccounts } = require(mod("im-accounts"));
+const { createImConnections } = require("../src/im/im-connections");
+const ilink = require("../src/im/im-ilink");
+const { encryptMsg, msgSignature } = require("../src/im/im-wechat");
 const imConfig = require(mod("im-config"));
 const prefs = require(mod("prefs"));
 
@@ -38,11 +41,19 @@ const ok = (cond, msg, extra) => {
 
 (async () => {
   const realFetch = global.fetch;
+  const { fetchQrcode, pollQrStatus } = ilink;
+  let qrSerial = 0;
+  ilink.fetchQrcode = async () => ({ qrcode: "qr" + ++qrSerial, deepLink: "https://wechat.invalid/scan" });
+  ilink.pollQrStatus = async (qrcode) => ({ status: "confirmed", botToken: `secret-${qrcode}`, ilinkBotId: `bot-${qrcode}`, baseUrl: "https://wechat.invalid" });
   const hits = [];
   // 只拦群机器人地址；本测试自己的 HTTP 请求照常走
   global.fetch = async (url, init) => {
     const u = String(url);
     if (u.startsWith("https://bot.invalid/")) { hits.push(u); return { ok: true, text: async () => "{}" }; }
+    if (u.startsWith("https://open.feishu.cn/")) return { ok: true, json: async () => ({ code: 0, expire: 7200, tenant_access_token: "mock", data: {} }) };
+    if (u.startsWith("https://wechat.invalid/")) return new Promise((_, reject) => {
+      init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true });
+    });
     return realFetch(url, init);
   };
 
@@ -55,7 +66,7 @@ const ok = (cond, msg, extra) => {
   const sessionsMap = new Map();
   const sessions = { has: (k) => sessionsMap.has(k), get: (k) => sessionsMap.get(k), set: (k, v) => sessionsMap.set(k, v), keys: () => [...sessionsMap.keys()], clear: () => 0, save() {} };
   const config = { im: { wecom_bot_webhook: "https://bot.invalid/global" }, models: [] };
-  const boss = createImRouter({ config, runtime, sessions, outputFiles: () => [] });
+  const boss = createImRouter({ config, runtime, sessions, outputFiles: () => [], connectionsOf: (user) => multi.summary(user?.username) });
   const acc = createImAccounts({
     config, dir,
     problemOf: (u) => (u in status ? status[u] : "账号已删除"),
@@ -66,12 +77,26 @@ const ok = (cond, msg, extra) => {
       scope: (fn) => Promise.resolve().then(fn),
     }),
   });
+  const multiDir = path.join(TMP, "data", "im-connections");
+  const makeMulti = () => createImConnections({
+    config, dir: multiDir, problemOf: (u) => (u === "boss" ? "" : status[u] ?? "账号已删除"),
+    legacyImOf: () => [config.im, ...acc.storedIms()],
+    makeInstance: (options) => {
+      const inst = createImRouter({ ...options, base: "", shared: boss.shared, sessions, outputFiles: () => [],
+        runtime: { runTask: (a) => runtime.runTask({ ...a, user: options.owner }) },
+      });
+      inst.startFeishuWs = async () => ({ state: "connected" });
+      return inst;
+    },
+  });
+  const multi = makeMulti();
   notify.setMemberCheck((name) => name === "alice" || name === "bob" || name === "dave");
 
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => { const n = req.get("x-user"); if (n) req.user = { username: n, role: n === "boss" ? "admin" : "member" }; next(); });
   app.use(acc.router);
+  app.use(multi.router);
   app.use(boss.router);
   const server = app.listen(0);
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -155,7 +180,74 @@ const ok = (cond, msg, extra) => {
     await notify.pushBots(config, "x", { user: "boss" });
     ok(hits.join() === "https://bot.invalid/global", "管理员照旧推服务器那套", hits);
 
-    console.log("\n⑥ 停用以后");
+    console.log("\n⑥ 同一账号绑定多个飞书、微信与企业微信");
+    const list = "/im/connections";
+    const create = async (type, name, user = "alice") => {
+      const response = await call("POST", list, { user, body: { type, name } });
+      if (!response.body?.connection) throw new Error(JSON.stringify(response));
+      return response.body.connection;
+    };
+    const uri = (c) => `${list}/${c.id}`;
+    const patch = (c, settings, user = "alice") => call("PATCH", uri(c), { user, body: { settings } });
+    const f1 = await create("feishu", "销售飞书");
+    const f2 = await create("feishu", "运营飞书");
+    const allOf = (user) => call("GET", list, { user });
+    ok(f1.id !== f2.id && f1.callback !== f2.callback, "两条飞书连接拥有不同的 ID 和回调地址");
+    ok((await allOf()).status === 401 && (await allOf("bob")).body.connections.length === 0, "未登录不能列举，其他成员看不到连接");
+    ok((await patch(f1, { app_id: "cli_first" }, "bob")).status === 404, "其他成员不能修改连接");
+    const fsSettings = (id) => ({ app_id: `cli_${id}`, app_secret: `secret-${id}`, verification_token: `token-${id}` });
+    const fa = await patch(f1, fsSettings("first"));
+    ok(fa.status === 200 && fa.body.connection.settings.app_secret === imConfig.MASK && fa.body.connection.settings.verification_token === imConfig.MASK, "每条连接的凭证独立打码");
+    ok((await patch(f2, fsSettings("first"))).status === 409, "同一应用不能绑定两个实例");
+    ok((await patch(f2, fsSettings("second"))).status === 200, "同一个账号可以接入另一个飞书机器人");
+    const challenge = (callback, token) => call("POST", callback, { body: { type: "url_verification", token, challenge: "check" } });
+    ok((await challenge(f1.callback, "token-first")).body.challenge === "check" && (await challenge(f2.callback, "token-first")).status === 403, "回调只认这条连接的 token");
+    const message = (c, id) => call("POST", c.callback, { body: {
+      header: { app_id: `cli_${id}`, token: `token-${id}`, event_type: "im.message.receive_v1", event_id: "same-event" },
+      event: { message: { chat_id: "same-chat", message_id: "same-message", message_type: "text", content: `{"text":"${id}"}` } },
+    } });
+    const ranBefore = ran.length;
+    await Promise.all([message(f1, "first"), message(f2, "second")]);
+    for (let i = 0; i < 60 && ran.length < ranBefore + 2; i++) await new Promise((r) => setTimeout(r, 10));
+    const newRuns = ran.slice(ranBefore);
+    ok(newRuns.length === 2 && newRuns.every((r) => r.user === "alice") && new Set(newRuns.map(r => r.sessionId)).size === 2, "相同聊天 ID 和消息 ID 的两条连接分别执行，会话隔离", newRuns.map(r => r.sessionId));
+    const newLog = (await call("GET", "/im/log", { user: "alice" })).body;
+    ok(newLog.some(r => r.connection === f1.name) && newLog.some(r => r.connection === f2.name), "助理日志显示各自的连接名");
+
+    const w1 = await create("wechat_ilink", "工作微信");
+    const w2 = await create("wechat_ilink", "值班微信");
+    const scan = (w) => call("POST", uri(w) + "/wechat/qrcode", { user: "alice" });
+    const confirm = (w, qrcode) => call("GET", uri(w) + "/wechat/qrcode-status?qrcode=" + qrcode, { user: "alice" });
+    const [q1, q2] = await Promise.all([scan(w1), scan(w2)]);
+    ok((await confirm(w2, q1.body.qrcode)).status === 409, "二维码不能拿到另一条连接上用");
+    const [cw1, cw2] = await Promise.all([confirm(w1, q1.body.qrcode), confirm(w2, q2.body.qrcode)]);
+    ok(cw1.body.ilink.bot_id && cw2.body.ilink.bot_id && cw1.body.ilink.bot_id !== cw2.body.ilink.bot_id, "两条微信连接可同时扫码登录不同账号");
+    await call("POST", uri(w1) + "/wechat/disconnect", { user: "alice" });
+    const wechats = (await allOf("alice")).body.connections;
+    ok(!wechats.find(c => c.id === w1.id).status.configured && wechats.find(c => c.id === w2.id).status.configured, "断开一个微信只影响这个账号");
+
+    const e1 = await create("wecom_app", "企业微信一", "boss");
+    const e2 = await create("wecom_app", "企业微信二", "boss");
+    const aes_key = Buffer.alloc(32, 1).toString("base64").replace(/=+$/, "");
+    for (const [c, corp_id] of [[e1, "corp1"], [e2, "corp2"]]) {
+      ok((await patch(c, { corp_id, agent_id: "1000", token: "t", secret: "s", aes_key }, "boss")).status === 200, "管理员可绑定企业微信 " + corp_id);
+    }
+    const echostr = encryptMsg(aes_key, "verified", "corp1");
+    const query = "?" + new URLSearchParams({ timestamp: "1", nonce: "2", echostr, msg_signature: msgSignature("t", "1", "2", echostr) });
+    ok((await realFetch(base + e1.callback + query)).status === 200 && (await realFetch(base + e2.callback + query)).status === 400, "相同加密配置也不会将回调串到另一家企业");
+    ok((await call("DELETE", uri(f1), { user: "alice" })).status === 200 && (await challenge(f1.callback, "token-first")).status === 404, "移除后旧回调停止服务");
+    ok((await challenge(f2.callback, "token-second")).status === 200, "移除一条飞书连接后其他连接仍可用");
+    ok((fs.statSync(path.join(multiDir, f2.id + ".json")).mode & 0o077) === 0, "连接文件权限为 0600");
+    const assistantStatus = await call("GET", "/im/status", { user: "alice" });
+    ok(assistantStatus.body.connections.length === 3 && !JSON.stringify(assistantStatus.body).includes("企业微信二"), "助理状态只读本账号连接");
+    await multi.close();
+    const reopened = makeMulti();
+    try {
+      reopened.boot();
+      ok(reopened.summary("alice").some(c => c.name === f2.name && c.status.configured) && !reopened.summary("alice").some(c => c.name === f1.name), "模拟重启后保留已绑定的渠道和移除结果");
+    } finally { await reopened.close(); }
+
+    console.log("\n⑦ 停用以后");
     status.alice = "账号已停用";
     ok((await call("POST", hookA, { body: { message: "hi", secret: "s-alice" } })).status === 403, "停用后回调地址拒收");
     await acc.drop("alice");
@@ -164,9 +256,11 @@ const ok = (cond, msg, extra) => {
     ok(hits.join() === "https://bot.invalid/global", "实例拆掉后插口也摘了", hits);
   } finally {
     server.close();
+    await multi.close();
     acc._internals.stop();
     for (const u of [...acc._internals.live.keys()]) await acc.drop(u).catch(() => {});
     global.fetch = realFetch;
+    Object.assign(ilink, { fetchQrcode, pollQrStatus });
     fs.rmSync(TMP, { recursive: true, force: true });
   }
   console.log(`\n${pass} 过 / ${fail} 挂`);

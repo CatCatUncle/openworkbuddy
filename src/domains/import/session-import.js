@@ -583,7 +583,7 @@ function rolloutOk(file, id) {
  * @returns {{engineSession:string|null, engineImport:object|null, notice:string}}
  */
 function continuePlan(sess, { engine, owner, engineSession } = {}) {
-  const imp = sess && sess.imported;
+  const imp = sess && !sess.conversation_edited && sess.imported;
   if (!imp || typeof imp !== "object" || !SOURCES[imp.source] || typeof imp.id !== "string") {
     return { engineSession: engineSession || null, engineImport: null, notice: "" };
   }

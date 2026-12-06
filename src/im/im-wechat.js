@@ -148,7 +148,7 @@ function mediaFields(xml) {
 
 // ---------- 企业微信自建应用 ----------
 
-function createWecomApp({ getConfig, log = () => {} }) {
+function createWecomApp({ getConfig, log = () => {}, checkRecipient = false }) {
   const cfg = () => getConfig() || {};
   const getToken = makeTokenCache(async () => {
     const { corp_id, secret } = cfg();
@@ -214,23 +214,32 @@ function createWecomApp({ getConfig, log = () => {} }) {
     if (d.errcode) throw new Error(`企业微信发送${imMedia.KIND_CN[kind] || "文件"}失败：${d.errmsg}（${d.errcode}）`);
   }
 
+  function decryptCallback(encrypted) {
+    const { aes_key, corp_id } = cfg();
+    const { msg, receiveId } = decryptMsg(aes_key, encrypted);
+    if (checkRecipient && (!corp_id || receiveId !== corp_id)) throw new Error("回调企业 ID 不匹配");
+    return msg;
+  }
+
   /** URL 验证（腾讯保存回调地址时来一次 GET） */
   function verifyUrl(query) {
-    const { token, aes_key } = cfg();
+    const { token } = cfg();
     const { msg_signature, timestamp, nonce, echostr } = query;
     if (msgSignature(token, timestamp, nonce, echostr) !== msg_signature) throw new Error("签名校验失败");
-    return decryptMsg(aes_key, echostr).msg;
+    return decryptCallback(echostr);
   }
 
   /** 解析回调消息 → { fromUser, text, msgId } */
   function parseCallback(query, rawBody) {
-    const { token, aes_key } = cfg();
+    const { token, agent_id } = cfg();
     const encrypt = xmlField(rawBody, "Encrypt");
     if (!encrypt) throw new Error("回调体缺少 Encrypt（请在企业微信后台把加密方式设为安全模式）");
     if (msgSignature(token, query.timestamp, query.nonce, encrypt) !== query.msg_signature) {
       throw new Error("签名校验失败");
     }
-    const xml = decryptMsg(aes_key, encrypt).msg;
+    const xml = decryptCallback(encrypt);
+    const receivedAgent = xmlField(xml, "AgentID");
+    if (checkRecipient && (!agent_id || (receivedAgent && receivedAgent !== String(agent_id)))) throw new Error("回调应用 ID 不匹配");
     return { ...mediaFields(xml), fromUser: xmlField(xml, "FromUserName"), msgType: xmlField(xml, "MsgType"), text: xmlField(xml, "Content"), msgId: xmlField(xml, "MsgId") };
   }
 

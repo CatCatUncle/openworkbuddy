@@ -205,7 +205,7 @@ function createIlinkConnection({ getConfig, onMessage, onCursor = () => {}, onCo
   const cfg = () => getConfig() || {};
   const uin = randomUin();
 
-  let stopping = false;
+  let polling = null;
   let state = "off"; // off | connecting | connected | failed
   let lastError = "";
   let cursor = "";
@@ -233,13 +233,14 @@ function createIlinkConnection({ getConfig, onMessage, onCursor = () => {}, onCo
     };
   }
 
-  async function apiPost(endpoint, body, timeoutMs, extraHeaders) {
+  async function apiPost(endpoint, body, timeoutMs, signal) {
     const base = cfg().base_url || DEFAULT_BASE_URL;
+    const timeout = AbortSignal.timeout(timeoutMs);
     const resp = await fetch(`${base.replace(/\/$/, "")}/${endpoint}`, {
       method: "POST",
-      headers: extraHeaders ? { ...headers(), ...extraHeaders } : headers(),
+      headers: headers(),
       body: JSON.stringify(body),
-      signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     const text = await resp.text();
     try {
@@ -411,7 +412,7 @@ function createIlinkConnection({ getConfig, onMessage, onCursor = () => {}, onCo
     });
   }
 
-  async function handleMessage(msg) {
+  async function handleMessage(msg, signal) {
     if (msg.message_type === MESSAGE_TYPE_BOT) return; // 自己发的
     const userId = msg.from_user_id;
     if (!userId) return;
@@ -426,6 +427,7 @@ function createIlinkConnection({ getConfig, onMessage, onCursor = () => {}, onCo
     const saved = [];
     const failed = notes.slice();
     for (const m of media) {
+      if (signal.aborted) return;
       if (!downloadMedia) { failed.push({ kind: m.kind, name: m.name, why: "这个版本没接附件下载" }); continue; }
       try {
         saved.push({ kind: m.kind, name: await downloadMedia(m) });
@@ -439,20 +441,21 @@ function createIlinkConnection({ getConfig, onMessage, onCursor = () => {}, onCo
     // 交出去就回来接着收，不等任务跑完：以前在这儿 await 整个任务，跑两分钟就两分钟不收消息，
     // 中途发的「停」也要等任务自己跑完才看得到。先后顺序不受影响——同一个人的消息是按交出去的顺序排队的
     Promise.resolve()
-      .then(() => onMessage({ userId, text, saved, failed }))
+      .then(() => { if (!signal.aborted) return onMessage({ userId, text, saved, failed }); })
       .catch((e) => log.error(`[微信iLink] 处理消息出错: ${e.message}`));
   }
 
-  async function pollLoop() {
+  async function pollLoop(signal) {
     let backoff = RECONNECT_MIN_MS;
     let netBackoff = NET_RETRY_MIN_MS;
-    while (!stopping) {
+    while (!signal.aborted) {
       const startedAt = Date.now();
       try {
         const r = await apiPost("ilink/bot/getupdates", {
           get_updates_buf: cursor,
           base_info: baseInfo(),
-        }, longpollMs + LONGPOLL_EXTRA_MS);
+        }, longpollMs + LONGPOLL_EXTRA_MS, signal);
+        if (signal.aborted) break;
 
         if (r.longpolling_timeout_ms) longpollMs = r.longpolling_timeout_ms;
 
@@ -480,11 +483,12 @@ function createIlinkConnection({ getConfig, onMessage, onCursor = () => {}, onCo
           try { onCursor(cursor); } catch { /* 持久化失败不该拖垮收消息 */ }
         }
         for (const msg of r.msgs || []) {
-          try { await handleMessage(msg); }
+          if (signal.aborted) break;
+          try { await handleMessage(msg, signal); }
           catch (e) { log.error(`[微信iLink] 处理消息出错: ${e.message}`); }
         }
       } catch (e) {
-        if (stopping) break;
+        if (signal.aborted) break;
         // 长轮询到期有两种形态：我们这边 abort（TimeoutError），或服务端直接关连接
         // （fetch failed，真凶埋在 cause 里）。靠错误串永远分不清，所以看**这次请求活了多久**：
         // 在窗口里熬了大半程才断=正常到期，立刻重来；几百毫秒就断的才是真故障，走退避。
@@ -502,8 +506,10 @@ function createIlinkConnection({ getConfig, onMessage, onCursor = () => {}, onCo
         netBackoff = Math.min(netBackoff * 2, NET_RETRY_MAX_MS);
       }
     }
-    loopRunning = false;
-    if (state !== "failed") state = "off";
+    if (!signal.aborted) {
+      loopRunning = false;
+      if (state !== "failed") state = "off";
+    }
   }
 
   async function start(force = false) {
@@ -513,9 +519,9 @@ function createIlinkConnection({ getConfig, onMessage, onCursor = () => {}, onCo
       return status();
     }
     if (loopRunning && !force) return status();
-    if (loopRunning) await stop();
+    if (loopRunning) stop();
 
-    stopping = false;
+    const controller = polling = new AbortController();
     seen.clear();
     loadContexts();
     cursor = c.get_updates_buf || "";
@@ -523,7 +529,8 @@ function createIlinkConnection({ getConfig, onMessage, onCursor = () => {}, onCo
     lastError = "";
     loopRunning = true;
     log.log(`[微信iLink] 开始长轮询（bot ${c.ilink_bot_id}）`);
-    pollLoop().catch((e) => {
+    pollLoop(controller.signal).catch((e) => {
+      if (controller.signal.aborted) return;
       loopRunning = false;
       state = "failed";
       lastError = e.message;
@@ -532,8 +539,9 @@ function createIlinkConnection({ getConfig, onMessage, onCursor = () => {}, onCo
     return status();
   }
 
-  async function stop() {
-    stopping = true;
+  function stop() {
+    polling?.abort();
+    polling = null;
     if (cancelSleep) { cancelSleep(); cancelSleep = null; }
     loopRunning = false;
     state = "off";

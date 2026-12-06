@@ -1700,6 +1700,10 @@ function createTurnUI(userText, turnMode, forSid, shown, into) {
   };
 
   function handleEvent(ev) {
+    if (ev.type === "done" && ev.turnAt) {
+      turn.dataset.replyAnchor = String(ev.turnAt);
+      setTimes(ev.turnAt, ev.replyAt);
+    }
     // 专家清单只属于它的子任务；已结束的回合不被迟到清单重新拉成运行中。
     if ((ev.type === "todos" || ev.type === "milestones") && (ev.depth > 0 || finished)) return;
     if (ev.type === "tool_result" && !(ev.depth > 0)) { progressCalls++; paintProgress(); }
@@ -2247,6 +2251,10 @@ function createTurnUI(userText, turnMode, forSid, shown, into) {
     bar.className = "turn-actions";
     bar.innerHTML =
       `<button class="ta-btn" data-a="copy" title="复制回复" aria-label="复制回复">${ic("copy")}</button>` +
+      (turn.dataset.replyAnchor !== undefined
+        ? `<button type="button" class="ta-btn" data-a="branch" title="在新对话中分支" aria-label="在新对话中分支">${ic("git-branch")}</button>` +
+          `<button type="button" class="ta-btn" data-a="delete-reply" title="删除这条回复" aria-label="删除这条回复">${ic("trash-2")}</button>`
+        : "") +
       `<button class="ta-btn" data-a="quote" title="引用这条回复来追问（先选中一段就只引那一段）" aria-label="引用">${ic("text-quote")}</button>` +
       `<button class="ta-btn" data-a="regen" title="重新生成" aria-label="重新生成">${ic("refresh-cw")}</button>` +
       (typeof amPlatformOwner === "function" && amPlatformOwner() ? `<button class="ta-btn" data-a="trace" title="看这一轮调了哪些工具、花了多久" aria-label="执行过程">${ic("activity")}</button>` : "") +
@@ -2257,6 +2265,10 @@ function createTurnUI(userText, turnMode, forSid, shown, into) {
     if (typeof paintMsgTime === "function") paintMsgTime(bar.querySelector(".msg-time"), turn.dataset.replyAt);
     const traceBtn = bar.querySelector("[data-a=trace]");
     if (traceBtn) traceBtn.onclick = () => openTraceOfTurn(turn, turnSid);
+    for (const action of ["branch", "delete-reply"]) {
+      const button = bar.querySelector(`[data-a=${action}]`);
+      if (button) button.onclick = () => changeChatReply(turnSid, turn, action, button);
+    }
     const u = turn._usage;
     const meta = bar.querySelector(".ta-meta");
     if (u && (u.prompt || u.completion)) {
@@ -3756,6 +3768,13 @@ fetch("/api/files").then(r => r.json()).then(f => { if (Array.isArray(f)) { rend
 
 // ================= 助理模式（IM 通道状态 + 最近消息） =================
 const WS_STATE_TXT = { connected: "已连接", connecting: "连接中…", reconnecting: "重连中…", failed: "连接失败", idle: "已断开", off: "未启动", unknown: "未知" };
+function imConnectionOnline(connection) {
+  const status = connection.status || {};
+  if (!status.configured) return false;
+  if (connection.type === "feishu") return status.ws?.state === "connected";
+  if (connection.type === "wecom_app") return !!status.callback_ready;
+  return status.state === "connected";
+}
 // 上一问还没回来就别再问：连接被占满时（2026-09-28，同时跑 6 个对话）每 15 秒的这一问全在浏览器里排着，
 // 一腾出连接就一齐砸到服务端，每一问都要扫一遍 IM 会话目录。10 秒没回话就当这一问作废
 let imStatusBusy = false;
@@ -3773,6 +3792,7 @@ async function refreshImStatus() {
     if ((s.wecom_app || {}).configured && s.wecom_app.callback_ready) n++;
     if ((s.wechat_mp || {}).configured && s.wechat_mp.callback_ready) n++;
     if (s.wecom.configured) n++;
+    n += (s.connections || []).filter(imConnectionOnline).length;
     const sub = document.getElementById("ab-sub");
     if (sub) sub.textContent = n ? `${n} 个通道在线` : "IM 远程指挥";
   } catch {} finally { imStatusBusy = false; }

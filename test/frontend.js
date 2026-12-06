@@ -8732,7 +8732,9 @@ const IMPANE_HTML ="<!doctype html><meta charset='utf-8'><style>" + UI_CSS + "\n
 const IMPANE_STUBS = `
   ${IC_STUB}
 var esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+var I18N = { t: (s) => s };
 var SAVES = [], SAVES_AT = [], POSTS = [], NAV = [], TEST_FAIL = new Set(), REFRESHED = 0;
+var BINDINGS = new Map(), BINDING_SEQ = 0;
 var STATUS = { feishu: { configured: true, ws: { state: "connected" } }, qq: { configured: false, state: "off" }, wecom_app: { configured: false }, wechat_mp: { configured: false },
   wechat_ilink: { configured: false, state: "off" }, wecom: { configured: true }, dingtalk: { configured: false }, webhook: { configured: true, secret_set: false }, sessions: { count: 3 } };
 var QR = { status: "wait" }, SESS = { count: 3 };
@@ -8747,6 +8749,20 @@ window.fetch = async (url, opt) => {
   const u = String(url).split("?")[0];
   if (opt && opt.method === "POST") POSTS.push(u);
   const j = (o) => ({ ok: true, json: async () => o });
+  if (u === "/im/connections") {
+    if (opt?.method !== "POST") return j({ ok: true, connections: [...BINDINGS.values()] });
+    const id = String(++BINDING_SEQ).padStart(24, "0");
+    const connection = { ...JSON.parse(opt.body), id, settings: {}, status: {}, callback: "/im/c/" + id + "/feishu/events" };
+    BINDINGS.set(id, connection);
+    return j({ ok: true, connection });
+  }
+  if (u.startsWith("/im/connections/") && (opt?.method === "PATCH" || opt?.method === "DELETE")) {
+    const id = u.split("/").at(-1);
+    if (opt.method === "DELETE") { BINDINGS.delete(id); return j({ ok: true }); }
+    const connection = { ...BINDINGS.get(id), ...JSON.parse(opt.body) };
+    BINDINGS.set(id, connection);
+    return j({ ok: true, connection });
+  }
   if (u === "/im/status") return j(JSON.parse(JSON.stringify(STATUS)));
   // 成员自己那套：读回来密钥是打码的，回调地址带他自己的随机号
   if (u === "/im/my/config") {
@@ -8779,15 +8795,38 @@ const IMPANE_CHECKS = `
   renderImPane(pane, { im: { feishu: { app_id: "cli_x", app_secret: "sec" }, qq: {}, wecom_app: {}, wechat_mp: {}, wecom_bot_webhook: "https://qyapi/x", session_idle_hours: 12 } });
   await settle();
 
-  // ---- 1. 结构：五个分区、双栏、卡数 ----
+  // ---- 1. 结构：分区、双栏、卡数和多连接管理 ----
   const secs = [...pane.querySelectorAll(".im-sec")];
   const titles = secs.map((x) => x.querySelector(".im-sec-h b").textContent).join("|");
-  ok("五个分区按序", titles === "远程指挥|结果推送|发邮件|飞书增强|上下文管理", titles);
+  ok("消息连接和办公授权分开", titles === "消息接收与回复|添加更多连接|结果推送|发邮件|办公授权|上下文管理", titles);
   const lefts = new Set([...secs[0].querySelectorAll(".im-card")].map((c) => Math.round(c.getBoundingClientRect().left)));
   ok("双栏是真排出来的（卡片落在两个不同的 x 上）", lefts.size === 2, [...lefts].join(","));
-  ok("远程指挥 5 张 / 结果推送 3 张 / 发邮件 1 张 / 飞书增强 2 张", [5, 3, 1, 2].every((n, i) => secs[i].querySelectorAll(".im-card").length === n));
+  ok("消息 5 张 / 推送 3 张 / 邮件 1 张 / 办公授权 2 张", [5, 0, 3, 1, 2].every((n, i) => secs[i].querySelectorAll(".im-card").length === n));
   const card = (k) => pane.querySelector('[data-ch="' + k + '"]');
   const fsC = card("feishu"), qq = card("qq"), wcb = card("wecom_bot"), dt = card("dingtalk"), wx = card("wechat_ilink"), wca = card("wecom_app");
+  ok("飞书机器人与飞书个人授权各在对应分区", secs[0].contains(fsC) && fsC.querySelector(".tt b").textContent === "飞书机器人" && secs[4].contains(card("feishu_me")));
+  const add = pane.querySelector("[data-im-add]");
+  ok("添加入口包含三种可多绑的渠道", [...add.elements.namedItem("type").options].map(o => o.value).sort().join() === "feishu,wechat_ilink,wecom_app");
+  for (const name of ["销售飞书", "运营飞书"]) {
+    add.elements.namedItem("name").value = name;
+    add.requestSubmit();
+    await settle();
+  }
+  const [first, second] = [...pane.querySelectorAll(".im-binding")];
+  ok("同类可以在同一个账户添加两条连接", !!first && !!second && first.textContent.includes("销售飞书") && second.textContent.includes("运营飞书"));
+  ok("每条连接显示自己的回调地址", first.querySelector("[data-binding-callback]").value !== second.querySelector("[data-binding-callback]").value);
+  const binding = first.querySelector("form");
+  binding.elements.namedItem("app_id").value = "cli_first";
+  binding.elements.namedItem("app_secret").value = "first-secret";
+  binding.requestSubmit();
+  await settle();
+  ok("保存单条不修改别的连接", BINDINGS.get(first.dataset.binding).settings.app_id === "cli_first" && !BINDINGS.get(second.dataset.binding).settings.app_id);
+  const oldConfirm = window.askConfirm;
+  window.askConfirm = async () => true;
+  try { first.querySelector("[data-binding-remove]").click(); await settle(); }
+  finally { window.askConfirm = oldConfirm; }
+  ok("移除单条后另一条仍显示", !first.isConnected && second.isConnected && BINDINGS.size === 1);
+  second.open = false;
 
   // ---- 2. 状态决定收起/摊开/按钮 ----
   ok("连上的飞书卡：绿灯「已连接」", fsC.querySelector(".im-st").classList.contains("ok") && fsC.querySelector(".im-st em").textContent === "已连接");
@@ -9057,7 +9096,7 @@ const IMPANE_CHECKS = `
     await renderImPane(mp, { platform_owner: false, im_own: true, im: { wecom_bot_webhook: "https://qyapi/boss" } });
     await settle();
     const t2 = [...mp.querySelectorAll(".im-sec .im-sec-h b")].map((x) => x.textContent).join("|");
-    ok("成员页：没有「飞书增强」（那是服务器那份凭证）", t2 === "远程指挥|结果推送|发邮件|上下文管理", t2);
+    ok("成员页：可以多绑，服务器办公授权不显示", t2 === "消息接收与回复|添加更多连接|结果推送|发邮件|上下文管理", t2);
     ok("成员页：一句话讲清绑的是自己的", mp.textContent.includes("你自己的"));
     ok("成员页：不显示管理员那套的值", !mp.innerHTML.includes("qyapi/boss"));
     ok("成员页：飞书卡没有「扫码新建应用」（那颗会写进服务器配置）", !mp.querySelector('[data-act="newapp"]'));

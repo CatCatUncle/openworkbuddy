@@ -170,10 +170,10 @@ const ownKeyPrefix = (user) => {
  * @param {Function} [o.scope] 成员那份：每条入站消息都在他的租户范围里跑（工作目录、规矩、额度）
  * @param {object} [o.shared] 管理员那份的 shared（日志、进度），成员实例写进同一本
  */
-function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = () => {}, priceOpts = null, renderSvg: renderSvgOpt = null, owner = "", base = "/im", scope = null, shared: sharedIn = null }) {
+function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = () => {}, priceOpts = null, renderSvg: renderSvgOpt = null, owner = "", base = "/im", scope = null, shared: sharedIn = null, connectionId = "", connectionName = () => "", active = () => true, saveWechatLogin = null, connectionsOf = () => [], idleHours = () => config.im?.session_idle_hours }) {
   const router = express.Router();
   const shared = sharedIn || createShared();
-  const keyPrefix = owner ? ownKeyPrefix(owner) : "";
+  const keyPrefix = (owner ? ownKeyPrefix(owner) : "") + (connectionId ? `c_${connectionId}_` : "");
   // 成员那份的入站全部在他自己的租户里跑；管理员那份原样
   const inScope = (fn) => (scope ? scope(fn) : fn());
   router.use((req, res, next) => {
@@ -208,7 +208,7 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
 
   const lastActive = new Map(); // sessionKey -> 上次消息时间戳
   function maybeResetIdleSession(sessionKey, channel) {
-    const hours = +imCfg().session_idle_hours || 0;
+    const hours = +idleHours() || 0;
     const last = lastActive.get(sessionKey);
     if (hours > 0 && last && Date.now() - last > hours * 3600 * 1000 && sessions.has(sessionKey)) {
       sessions.set(sessionKey, []);
@@ -221,7 +221,8 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
 
   const imLog = shared.imLog;
   // 成员那份写的每一条都记在他名下：只有他本人在助理页里看得见
-  const logIm = owner ? (channel, dir, text, extra = {}) => shared.logIm(channel, dir, text, { ...extra, owner }) : shared.logIm;
+  const logIm = owner ? (channel, dir, text, extra = {}) => shared.logIm(channel, dir, text, { ...extra, owner,
+    ...(connectionId ? { connection: connectionName() } : {}) }) : shared.logIm;
 
   // ---------- 谁看得见哪一条 ----------
   // 助理页以前是「一台服务器一份」：A 打开助理页，看到的是 B 刚才跟机器人说的话；接着发一句，
@@ -651,6 +652,7 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
   const renderSvg = renderSvgOpt || ((svg) => require("../domains/media/diagram").svgToPngAnyhow(svg));
 
   async function runInbound({ channel, sessionKey, text, reply, status, sendFile, sendImage, card, cardPromise, projectContext = "", logExtra = {} }) {
+    if (!active()) return;
     sessionKey = keyPrefix + sessionKey;
     logIm(channel, "in", text, logExtra);
     // 「停」：叫停正在跑的那件，不排队、不交给模型。飞书那头卡片自己会变成「已停止」，
@@ -721,6 +723,7 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
     // 所有 IM 的用户可见消息一律至多发送一次；卡片 API 自己有安全的更新重试。
     const sendOnce = async (fn) => fn();
     return enqueueTask(sessionKey, async () => {
+      if (!active()) return;
       const stopCtl = new AbortController();
       let sendCtl = stopCtl; // 发附件那段的「停」；任务中途已叫停过的，另起一个
       runningTasks.set(sessionKey, stopCtl);
@@ -787,6 +790,7 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
           projectContext: projectContext ? `${imNote}\n\n${projectContext}` : imNote,
         }));
         saveSession(sessionKey); // runTask 是就地往 history 里追加的，得自己招呼一声存盘
+        if (!active()) return;
         // 任务中途叫停过：已产出的文件照发；之后再回「停」，接住它的是新把手（旧的已经按下去了）
         if (stopCtl.signal.aborted) { sendCtl = new AbortController(); runningTasks.set(sessionKey, sendCtl); }
         const fresh = turnOutputs(outputFiles, changedNames); // 只算本次任务真产出/真改过的
@@ -1005,7 +1009,7 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
   // 不能只靠内存，更不能等 120ms 再落盘：刚回复完就重启时，那个定时器可能还没来得及写。
   // 最近 2000 个键同步、原子落盘；只存 message_id 或内容指纹，不存正文和联系人。
   const FEISHU_DEDUPE_FILE = owner
-    ? dataPath("data", "im-accounts", `${prefs.keyOf(owner)}.feishu-handled.json`)
+    ? dataPath("data", "im-accounts", `${prefs.keyOf(owner)}${connectionId ? "." + connectionId : ""}.feishu-handled.json`)
     : dataPath("data", "feishu-handled-messages.json");
   const handledMsgs = (() => {
     try {
@@ -1051,6 +1055,7 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
     }
   }
   async function handleFeishuMessage(envelope) {
+    if (!active()) return;
     const { message: msg, eventId } = unwrapFeishuInbound(envelope);
     if (!msg || !msg.message_type) return;
     const dedupeKeys = feishuDedupeKeys(msg, eventId);
@@ -1095,7 +1100,7 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
 
     const chatId = msg.chat_id;
     // 回复「停」：正在跑的那张卡片会自己变成「已停止」，这里只在「停」上贴个 OK，不再开新卡
-    if (imCard.isStopWord(text) && stopRunning(`feishu_${chatId}`)) {
+    if (imCard.isStopWord(text) && stopRunning(`${keyPrefix}feishu_${chatId}`)) {
       logIm("feishu", "sys", "用户叫停了正在跑的任务", { chat: chatId });
       feishuAck(msg.message_id, "OK").catch(() => {});
       return;
@@ -1114,7 +1119,7 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
             chatId,
             replyTo: msg.message_id, // 作为对用户那条消息的回复发出，上下文不会乱
             title: text, // 卡头就是这件事本身，不是「飞书 · 正在处理」这种谁都一样的话
-            queued: taskQueues.has(`feishu_${chatId}`),
+            queued: taskQueues.has(`${keyPrefix}feishu_${chatId}`),
             onDegrade: (e) => console.warn("[飞书] 卡片降级为普通回复:", e.message),
           });
           return h.start().then((ok) => (ok ? h : null));
@@ -1300,6 +1305,7 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
   // ---------- 飞书长连接（WSClient 主动拨出，无需公网地址） ----------
 
   const ws = { client: null, startedWith: "", error: "" };
+  let wsGeneration = 0;
   // 缺哪一半就明说哪一半——「未配置」三个字让人只能一个个试
   function feishuMissing() {
     const { app_id, app_secret } = fsCfg();
@@ -1309,15 +1315,24 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
     return miss;
   }
   async function startFeishuWs(force = false) {
+    if (!active()) return wsStatus();
     const { app_id, app_secret } = fsCfg();
     const miss = feishuMissing();
+    const ident = `${app_id}:${app_secret}`;
+    if (!force && ws.client && ws.startedWith === ident) return wsStatus(); // 已在跑
+    const generation = ++wsGeneration;
+    if (connectionId && ws.client && ws.startedWith !== ident) {
+      try { ws.client.close(); } catch {}
+      ws.client = null;
+      ws.startedWith = "";
+    }
     if (miss.length) {
       ws.error = miss.length === 2 ? "还没填 App ID 和 App Secret" : `只填了${miss[0] === "App ID" ? " App Secret" : " App ID"}，还差 ${miss[0]}`;
       return wsStatus();
     }
-    const ident = `${app_id}:${app_secret}`;
-    if (!force && ws.client && ws.startedWith === ident) return wsStatus(); // 已在跑
-    await getFeishuToken(true); // 先校验凭证，错的直接抛出去，不进重连循环
+    try { await getFeishuToken(true); } // 先校验凭证，错的直接抛出去，不进重连循环
+    catch (e) { if (generation === wsGeneration) ws.error = e.message; throw e; }
+    if (!active() || generation !== wsGeneration) return wsStatus();
     if (ws.client) {
       try {
         ws.client.close();
@@ -1329,6 +1344,7 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
     client.start({
       eventDispatcher: new lark.EventDispatcher({}).register({
         "im.message.receive_v1": async (data) => {
+          if (connectionId && (!active() || ws.client !== client || ws.startedWith !== `${fsCfg().app_id}:${fsCfg().app_secret}`)) return;
           try {
             await inScope(() => handleFeishuMessage(data));
           } catch (e) {
@@ -1337,6 +1353,7 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
           }
         },
         "drive.notice.comment_add_v1": async (data) => {
+          if (connectionId) return;
           try {
             await inScope(() => handleFeishuDocMention(data));
           } catch (e) {
@@ -1409,7 +1426,7 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
 
   // ---------- 微信：企业微信自建应用 + 公众号（腾讯回调制，需公网地址） ----------
 
-  const wecom = createWecomApp({ getConfig: wecomCfg, log: (l, t) => console.log(`[企业微信] ${t}`) });
+  const wecom = createWecomApp({ getConfig: wecomCfg, checkRecipient: !!connectionId, log: (l, t) => console.log(`[企业微信] ${t}`) });
   const mp = createWechatMp({ getConfig: mpCfg, log: (l, t) => console.log(`[公众号] ${t}`) });
   const wxSeen = new Set(); // MsgId 去重（腾讯回调会重试 3 次）
   const rawXml = express.text({ type: "*/*", limit: "1mb" });
@@ -1539,6 +1556,7 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
     log: console, // 模块自己已经带 [微信iLink] 前缀了
     // 收消息游标：不落盘的话重启会把已处理的消息再收一遍
     onCursor: (buf) => {
+      if (!active()) return;
       config.im = config.im || {};
       config.im.wechat_ilink = config.im.wechat_ilink || {};
       config.im.wechat_ilink.get_updates_buf = buf;
@@ -1546,6 +1564,7 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
     },
     // 谁发过话：落盘，重启后定时任务照样推得到他微信上
     onContext: (tokens) => {
+      if (!active()) return;
       config.im = config.im || {};
       config.im.wechat_ilink = config.im.wechat_ilink || {};
       config.im.wechat_ilink.context_tokens = tokens;
@@ -1577,7 +1596,7 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
   });
 
   // 定时任务跑完、notify_user 都走 notify.pushBots：连上了、有人发过话就推到微信
-  notify.registerPusher("wechat_ilink", {
+  if (!connectionId) notify.registerPusher("wechat_ilink", {
     ready: () => { const st = ilink.status(); return st.configured && st.repliable > 0; },
     push: (text) => ilink.pushAll(text),
   }, owner || undefined);
@@ -1587,7 +1606,10 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
   }
 
   // 扫码登录第一步：取二维码。qrcode_img_content 是条微信深链，必须编成二维码图片才能扫
+  let qrAttempt = "", qrGeneration = 0;
   router.post(`${base}/wechat/qrcode`, async (_req, res) => {
+    const generation = ++qrGeneration;
+    qrAttempt = "";
     try {
       const { qrcode, deepLink } = await ilinkApi.fetchQrcode(ilinkCfg().base_url);
       let dataUrl = "";
@@ -1596,6 +1618,8 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
       } catch (e) {
         console.warn(`[微信iLink] 二维码渲染失败: ${e.message}`);
       }
+      if (connectionId && (!active() || generation !== qrGeneration)) return res.status(409).json({ ok: false, error: "二维码已作废" });
+      qrAttempt = qrcode;
       res.json({ ok: true, qrcode, image: dataUrl, deep_link: deepLink });
     } catch (e) {
       res.status(400).json({ ok: false, error: e.message });
@@ -1606,12 +1630,14 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
   router.get(`${base}/wechat/qrcode-status`, async (req, res) => {
     const qrcode = String(req.query.qrcode || "");
     if (!qrcode) return res.status(400).json({ ok: false, error: "缺少 qrcode" });
+    if (connectionId && qrAttempt !== qrcode) return res.status(409).json({ ok: false, error: "二维码已作废" });
     try {
       const r = await ilinkApi.pollQrStatus(qrcode, ilinkCfg().base_url);
+      if (connectionId && (!active() || qrAttempt !== qrcode)) return res.status(409).json({ ok: false, error: "二维码已作废" });
       if (r.status === "confirmed") {
-        config.im = config.im || {};
+        qrAttempt = "";
         // 换了新号就是新会话，旧游标必须清掉，否则拿别人的游标去取更新会直接失效
-        config.im.wechat_ilink = {
+        const credentials = {
           bot_token: r.botToken,
           ilink_bot_id: r.ilinkBotId,
           // 服务端可能下发专属 baseurl；没下发就沿用当前这条（扫码就是在它上面完成的）
@@ -1619,7 +1645,12 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
           get_updates_buf: "",
           enabled: true,
         };
-        saveConfig();
+        if (saveWechatLogin) saveWechatLogin(credentials);
+        else {
+          config.im = config.im || {};
+          config.im.wechat_ilink = credentials;
+          saveConfig();
+        }
         await ilink.start(true);
       }
       res.json({ ok: true, status: r.status, ilink: ilink.status() });
@@ -1629,6 +1660,8 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
   });
 
   router.post(`${base}/wechat/disconnect`, async (_req, res) => {
+    qrGeneration++;
+    qrAttempt = "";
     try {
       await ilink.stop();
       config.im = config.im || {};
@@ -1654,7 +1687,7 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
     res.json({ code: 0 }); // 先应答，飞书要求 3 秒内返回
     try {
       if (body.header?.event_type === "im.message.receive_v1") await handleFeishuMessage(body);
-      else if (body.header?.event_type === "drive.notice.comment_add_v1") await handleFeishuDocMention(body);
+      else if (!connectionId && body.header?.event_type === "drive.notice.comment_add_v1") await handleFeishuDocMention(body);
     } catch (e) {
       console.error("[飞书] 处理事件出错:", e.message);
     }
@@ -1662,9 +1695,9 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
 
   // ---------- 状态 / 日志 / 测试 ----------
 
-  router.get(`${base}/status`, (req, res) => {
+  function getStatus(user, includeSessions = true) {
     const f = fsCfg();
-    res.json({
+    return {
       feishu: { configured: !!(f.app_id && f.app_secret), missing: feishuMissing(), ws: wsStatus() },
       qq: qq.status(),
       wecom_app: wecom.status(),
@@ -1674,9 +1707,10 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
       dingtalk: { configured: !!imCfg().dingtalk_webhook },
       webhook: { configured: true, secret_set: !!imCfg().webhook_secret },
       smtp: { configured: mailer.configured(smtpCfg()) },
-      sessions: { count: sessionCount(req.user) },
-    });
-  });
+      ...(includeSessions ? { sessions: { count: sessionCount(user) }, connections: connectionsOf(user) } : {}),
+    };
+  }
+  router.get(`${base}/status`, (req, res) => res.json(getStatus(req.user)));
 
   // 上下文管理：IM 那几段会话记了多少、一键全清。只动 IM 通道的上下文，网页会话和长期记忆不碰。
   // 普通成员只数得着、也只清得掉自己那一段——一个人点一下就把全公司的上下文清了，那不叫功能
@@ -1740,6 +1774,7 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
   // ---------- 机器人推送（企业微信 + 钉钉，配了哪个推哪个） ----------
 
   async function pushBots(text, opt) {
+    if (connectionId) return;
     // 成员那份只推他自己绑的群/微信，一条也不落到管理员那几个群里
     const sent = await notify.pushBots(config, text, owner ? { ...(opt || {}), owner } : opt);
     for (const ch of sent) logIm(ch, "out", text);
@@ -1833,13 +1868,17 @@ function createImRouter({ config, runtime, sessions, outputFiles, saveConfig = (
 
   // 成员账号停用/删除、或者他自己把通道全清了：长连接全断，推送插口拔掉
   async function stopAll() {
+    wsGeneration++;
+    qrGeneration++;
+    qrAttempt = "";
+    if (connectionId) for (const ctl of runningTasks.values()) ctl.abort();
     if (ws.client) { try { ws.client.close(); } catch {} ws.client = null; ws.startedWith = ""; }
     try { qq.stop(); } catch {}
     try { await ilink.stop(); } catch {}
-    notify.registerPusher("wechat_ilink", null, owner || undefined);
+    if (!connectionId) notify.registerPusher("wechat_ilink", null, owner || undefined);
   }
 
-  return { router, startFeishuWs, startQQ, startIlink, stopAll, shared };
+  return { router, status: () => getStatus(null, false), startFeishuWs, startQQ, startIlink, stopAll, shared };
 }
 
 module.exports = { createImRouter, ownKeyPrefix, unwrapFeishuInbound, feishuDedupeKeys, _internals: { pickAttachments } };

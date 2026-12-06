@@ -84,6 +84,7 @@ const { createAgentRuntime, scanOutputs, sweepPlanOffThread } = require("./src/a
 const { createImRouter } = require("./src/im/im");
 const imConfig = require("./src/im/im-config"); // IM 配置的合并 / 掩码：管理员那份和成员自己那份同一套规矩
 const { createImAccounts } = require("./src/im/im-accounts"); // 每个成员自己绑的消息渠道
+const { createImConnections } = require("./src/im/im-connections");
 const { createScheduler, setActiveScheduler, SCHEDULE_LABEL } = require("./src/core/automation/scheduler");
 const account = require("./src/domains/account/account");
 const { createStaticCompress: staticCompress } = require("./src/server/static-compress");
@@ -1120,7 +1121,7 @@ function sessionRow(id, s) {
     dir: s.dir || "",
     // 固定展示创建日期，让任务在自动改标题、继续执行后仍有稳定的「名称 · 日期」标识。
     // 旧会话没有首条消息时间时退回更新时间，避免侧栏出现空日期。
-    created_at: firstUserAt || s.created_at || s.updated_at || "",
+    created_at: (s.branch_from && s.created_at) || firstUserAt || s.created_at || s.updated_at || "",
     user: s.user || "",
     project: s.project || "",
     at: Date.parse(s.updated_at || "") || 0,
@@ -9000,7 +9001,7 @@ app.post("/api/chat", taskBillingScope, async (req, res) => {
   // 说「完成了」之前这一轮必须已经在盘上（分身收尾那两条事件也一起落了——以前它们在存盘之后才记，下一轮才上盘）
   asstEntry.done_at = new Date().toISOString(); // 对话里悬停显示的「回复时间」：at 是这一轮开始的时刻
   await flushSessionSave(sessionId);
-  send({ type: "done" });
+  send({ type: "done", turnAt, replyAt: asstEntry.done_at });
   wsIndex.touch(); // 这趟可能写了文件：资料库下次取清单时换新的，不用等三秒记忆过期
   runState.finished = true; // 先标上再通知订阅者：/api/chat/live 在 end() 里、以及之后晚到的订阅都靠它判「这趟完了」
   if (!res.destroyed && !res.writableEnded) { try { res.end(); } catch {} }
@@ -9417,6 +9418,112 @@ function ownSessionOr404(req, res, notMine) {
   if (req.user && owner && owner !== req.user.username) { res.status(403).json({ error: notMine }); return null; }
   return s;
 }
+
+// 对话编辑以已经显示过的回放记录为准。模型历史可能早就压缩过，
+// 或额外包含工具结果和引擎摘要，直接按序号切 history 会留下后续消息。
+function chatHistoryFromTranscript(transcript) {
+  const history = [];
+  for (const entry of transcript) {
+    if (entry?.type === "user" && typeof entry.text === "string" && entry.text) {
+      history.push({ role: "user", content: entry.text });
+    } else if (entry?.type === "assistant") {
+      let reply = "";
+      const flushReply = () => {
+        if (reply.trim()) history.push({ role: "assistant", text: reply.trim(), toolCalls: [] });
+        reply = "";
+      };
+      for (const event of entry.events || []) {
+        if (!entry.deleted && event?.type === "text" && typeof event.delta === "string" && !event.depth) {
+          reply += (reply ? "\n\n" : "") + event.delta;
+        }
+        if (event?.type === "interject" && event.interjectId && typeof event.text === "string" && event.text) {
+          flushReply();
+          history.push({ role: "user", content: event.text });
+        }
+      }
+      flushReply();
+    }
+  }
+  return history;
+}
+
+function editableChatReply(req, res) {
+  const id = req.params.id;
+  if (!/^[\w-]{1,180}$/.test(id || "")) {
+    res.status(400).json({ error: "对话编号不合法" });
+    return null;
+  }
+  const session = ownSessionOr404(req, res, "只能操作自己的对话");
+  if (!session) return null;
+  if (session.kind === "schedule" || deletingTasks.has(id) || taskFileWrites.get(id) || activeRuns.has(id) ||
+      (lastRuns.has(id) && !lastRuns.get(id).finished) || cliLive.get(id)?.live || sessHold.has(id)) {
+    res.status(409).json({ error: "请在对话任务结束后再操作" });
+    return null;
+  }
+  const { turn, at } = req.body || {};
+  if (!Number.isSafeInteger(turn) || turn < 0 || typeof at !== "string" || at.length > 64) {
+    res.status(400).json({ error: "未能识别这条回复" });
+    return null;
+  }
+  const transcript = session.transcript || [];
+  const starts = [];
+  transcript.forEach((entry, i) => { if (entry?.type === "user") starts.push(i); });
+  const from = starts[turn];
+  const to = starts[turn + 1] ?? transcript.length;
+  if (from === undefined || String(transcript[from].at ?? "") !== at ||
+      !transcript.slice(from + 1, to).some(e => e?.type === "assistant" && !e.deleted)) {
+    res.status(409).json({ error: "这条回复已变更，请重新打开对话" });
+    return null;
+  }
+  return { id, session, transcript, from, to };
+}
+
+app.post("/api/session/:id/branch", (req, res) => {
+  const picked = editableChatReply(req, res);
+  if (!picked) return;
+  const { session, transcript, to } = picked;
+  const branch = {
+    title: (session.title || "对话").slice(0, 50) + "（分支）",
+    user: req.user?.username || session.user || "",
+    project: session.project || "",
+    lane: session.lane,
+    model: session.model,
+    billing_scope: session.billing_scope === "team" ? "team" : "personal",
+    created_at: new Date().toISOString(),
+    branch_from: { id: picked.id, turn: req.body.turn },
+    transcript: transcript.slice(0, to),
+  };
+  branch.history = chatHistoryFromTranscript(branch.transcript);
+  const id = "s_" + Date.now() + "_" + require("crypto").randomBytes(8).toString("hex");
+  saveSession(id, branch);
+  res.status(201).json({ ok: true, session: sessionRow(id, branch) });
+});
+
+app.delete("/api/session/:id/reply", (req, res) => {
+  const picked = editableChatReply(req, res);
+  if (!picked) return;
+  const { id, session, transcript, from, to } = picked;
+  // 一张回复卡可能合并了多条 assistant 记录。保留用户这一轮的位置，
+  // 以免后面的轮次、反馈标记和搜索链接全部向前错一格。
+  const kept = transcript.slice(from + 1, to).filter(e => e?.type !== "assistant");
+  const events = transcript.slice(from + 1, to).flatMap(e => e?.type === "assistant"
+    ? (e.events || []).filter(ev => ev?.type === "interject" && ev.interjectId) : []);
+  const next = { ...session, transcript: [
+    ...transcript.slice(0, from + 1), ...kept,
+    { type: "assistant", at: transcript[from].at, deleted: true, ...(events.length ? { events } : {}) },
+    ...transcript.slice(to),
+  ] };
+  next.history = chatHistoryFromTranscript(next.transcript);
+  // 清掉外部引擎的续跑句柄，否则原来的线程仍会把这条回复带进来。
+  delete next.engine_sessions;
+  delete next.engine_session;
+  if (next.imported) next.conversation_edited = true;
+  saveSession(id, next, { keepTime: true });
+  sessions.set(id, next);
+  lastRuns.delete(id);
+  sessMetaCache.delete(id + ".json");
+  res.json({ ok: true });
+});
 // 对话只读分享默认关闭，平台管理员在后台打开；关着时旧链接与新建接口都不可用。
 // 分享要求登录且同一组织，链接只能看，不授予修改、提问或启动任务的权限。
 app.use(createSessionSharesRouter({
@@ -10571,27 +10678,31 @@ async function main() {
   }, 10 * 60 * 1000);
 
   // IM 远程指挥路由（飞书/QQ 长连接 · 企业微信与公众号回调 · 通用 webhook）
-  imBridge = createImRouter({ config, runtime: accountedRuntime(runtime, "im"), sessions: imSessions, outputFiles, saveConfig });
+  imBridge = createImRouter({ config, runtime: accountedRuntime(runtime, "im"), sessions: imSessions, outputFiles, saveConfig,
+    connectionsOf: (user) => imConnections.summary(user?.username) });
   app.use(imBridge.router);
   // 每个成员自己绑的通道：一人一份实例，消息在他自己的租户里跑，钱照助理页的规矩记
   const imRun = accountedRuntime(runtime, "im");
   const userNamed = (name) => account._internals.loadUsers().users.find((u) => u.username === name) || null;
   const ownsOwnIm = (u) => !!u && !admin.isSoloDesktop() && !ownsGlobalWorkspace(u);
-  imAccounts = createImAccounts({
-    config,
-    problemOf: imOwnerProblem,
-    canOwn: ownsOwnIm,
-    makeInstance: ({ owner, config: view, saveConfig: saveOwn }) => createImRouter({
-      config: view, owner, base: "", shared: imBridge.shared, sessions: imSessions, outputFiles, saveConfig: saveOwn,
-      runtime: { ...imRun, runTask: (a) => imRun.runTask({ ...a, user: owner }) },
-      scope: (fn) => {
-        const why = imOwnerProblem(owner);
-        if (why) return Promise.reject(new Error(why));
-        return inTenantOf(userNamed(owner), "im", fn);
-      },
-    }),
+  const makeImInstance = (options) => createImRouter({
+    ...options, base: "", shared: imBridge.shared, sessions: imSessions, outputFiles,
+    runtime: { ...imRun, runTask: (a) => imRun.runTask({ ...a, user: options.owner }) },
+    scope: (fn) => {
+      const why = imOwnerProblem(options.owner);
+      if (why) return Promise.reject(new Error(why));
+      return inTenantOf(userNamed(options.owner), "im", fn);
+    },
+  });
+  imAccounts = createImAccounts({ config, problemOf: imOwnerProblem, canOwn: ownsOwnIm, makeInstance: makeImInstance });
+  const imConnections = createImConnections({
+    config, problemOf: imOwnerProblem, makeInstance: makeImInstance,
+    legacyImOf: () => [config.im, ...imAccounts.storedIms()],
+    idleHoursOf: (owner) => ownsOwnIm(userNamed(owner)) ? imAccounts.imOf(owner).session_idle_hours : config.im?.session_idle_hours,
   });
   app.use(imAccounts.router);
+  app.use(imConnections.router);
+  imConnections.boot();
   notify.setMemberCheck((name) => ownsOwnIm(userNamed(name)));
   imAccounts.boot().catch((e) => console.warn("[我的通道] 启动失败:", e.message));
   imBridge

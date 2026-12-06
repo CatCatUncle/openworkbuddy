@@ -285,6 +285,7 @@ The built-in Agent alternates model decisions and tool execution, with concurren
 
 ## What's new
 
+- **Dec 6** v0.22.0: Branch conversations, delete individual replies, connect multiple messaging accounts, and search history more smoothly with Chinese input.
 - **Dec 4** v0.21.8: Allow unlimited task steps, resume Goal mode after run limits, and bundle a Windows console runtime for the CLI.
 - **Dec 2** v0.21.2: Use the up arrow on a queued message to send it to the running task with its attachments and notes.
 - **Dec 1** v0.21.1: Start replies sooner, add follow-ups to running or queued tasks, load skills on demand, and list CLI sessions as JSON.

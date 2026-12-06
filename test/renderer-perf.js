@@ -402,6 +402,93 @@ app.whenReady().then(async () => {
   await js('I18N.setLang("zh")');
   await sleep(1000); // 开机那几下请求（侧栏、设置）先落地
 
+  console.log("\n历史搜索：中文上屏、慢请求和列表复用");
+  const search = await js(`(async () => {
+    const button = document.getElementById("hist-find");
+    const input = document.getElementById("hist-q");
+    const host = document.getElementById("history");
+    const count = document.getElementById("hist-count");
+    const originalFetch = window.fetch;
+    const originalSessions = sessions;
+    const originalLane = activeLane;
+    const requests = [];
+    const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+    const untilRequest = async (n) => {
+      for (let i = 0; i < 100 && requests.length < n; i++) await wait(25);
+      if (!requests[n - 1]) throw new Error("没发出第 " + n + " 次搜索");
+      return requests[n - 1];
+    };
+    const type = (value, isComposing = false) => {
+      input.value = value;
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing }));
+    };
+    const result = (request, hits) => request.resolve({ ok: true, json: async () => ({ hits, scanned: 21 }) });
+    window.fetch = (url, opts) => {
+      if (!String(url).startsWith("/api/sessions/search?")) return originalFetch(url, opts);
+      return new Promise((resolve, reject) => requests.push({
+        q: new URL(url, location.origin).searchParams.get("q"), signal: opts?.signal, resolve, reject,
+      }));
+    };
+    try {
+      activeLane = "office";
+      sessions = [
+        { id: "rp_a", title: "花束报价", project: activeProject, lane: activeLane },
+        { id: "rp_b", title: "核对库存", project: activeProject, lane: activeLane },
+      ];
+      button.click();
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      type("huashu", true);
+      await wait(360);
+      const duringComposition = requests.length;
+      input.value = "花束";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      type("花束");
+      const localFirst = host.textContent.includes("花束报价") && !host.textContent.includes("核对库存");
+      const first = await untilRequest(1);
+      result(first, [{ id: "rp_a", title: "花束报价", why: "标题" }]);
+      await wait(0);
+      const row = host.querySelector(".found");
+      row?.focus();
+      renderHistory();
+      const keptRow = !!row && host.querySelector(".found") === row && document.activeElement === row;
+      const scanned = count.textContent;
+
+      type("报价");
+      const second = await untilRequest(2);
+      type("库存");
+      const newLocal = host.textContent.includes("核对库存") && !host.querySelector(".found");
+      second.reject(new Error("过期的报价请求"));
+      await wait(0);
+      const staleErrorIgnored = !host.textContent.includes("过期的报价请求");
+      const third = await untilRequest(3);
+      third.reject(new Error("HTTP 500"));
+      await wait(0);
+      const errorWithLocal = host.textContent.includes("核对库存") && host.textContent.includes("HTTP 500");
+
+      type("交付");
+      const fourth = await untilRequest(4);
+      button.click();
+      result(fourth, [{ id: "late", title: "关闭后才到", why: "正文" }]);
+      await wait(0);
+      const closed = input.hidden && !input.value && !host.querySelector(".found") && !host.textContent.includes("关闭后才到");
+      return { duringComposition, localFirst, first: first.q, keptRow, scanned, newLocal, staleErrorIgnored,
+        abortedOld: second.signal?.aborted, errorWithLocal, abortedOnClose: fourth.signal?.aborted, closed,
+        queries: requests.map(r => r.q) };
+    } finally {
+      if (!input.hidden) button.click();
+      window.fetch = originalFetch;
+      sessions = originalSessions;
+      activeLane = originalLane;
+      renderHistory();
+    }
+  })()`);
+  ok(search.duringComposition === 0 && search.localFirst && search.queries.join(",") === "花束,报价,库存,交付",
+    "组词时不请求，确认后立即筛标题，同一个词只查一次正文", search);
+  ok(search.keptRow && search.scanned === "1/21", "结果保留原节点和焦点，计数显示服务端实际搜索范围", search);
+  ok(search.newLocal && search.staleErrorIgnored && search.abortedOld && search.errorWithLocal,
+    "换词立即显示新标题匹配，忽略旧请求失败，新请求失败时保留标题结果并显示错误", search);
+  ok(search.closed && search.abortedOnClose, "关闭搜索取消请求，迟到的结果不会落屏", search);
+
   console.log("\n出字：token 进来不排帧，落屏那一下才滚");
   const firstPaint = await js(`(async () => {
     const ui = createTurnUI("验证首段绘制", "craft", sessionId);

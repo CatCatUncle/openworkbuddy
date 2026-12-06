@@ -764,6 +764,8 @@
   /* nowrap：窄窗口下「重新生成」会被挤成一字一行竖着排；按钮宁可整颗不缩，让右边的消耗说明去省略 */
   .ta-btn { border: none; background: none; cursor: pointer; font-size: 14px; color: var(--owb-text-3); padding: 4px 7px; border-radius: var(--radius-sm); line-height: 1; white-space: nowrap; }
   .ta-btn:hover { background: var(--owb-bg-hover); color: var(--owb-text); }
+  .ta-btn[data-a="delete-reply"]:hover, #delete-conversation:hover { color: var(--owb-err-text); }
+  .ta-btn:disabled { cursor: wait; opacity: .55; }
   .ta-btn.on { color: var(--owb-brand-text); }
   /* 正常只有「2.03M tokens」这几个字，截断只防万一漏出边框 */
   .ta-meta { flex: 0 1 auto; min-width: 0; font-size: 12px; color: var(--owb-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
@@ -1370,7 +1372,7 @@
   #owb-toast.act.show { pointer-events: auto; cursor: pointer; }
   #owb-toast.act:focus-visible { outline: 2px solid var(--owb-brand); outline-offset: 2px; }
   #chat-search { display:none; flex:0 0 auto; flex-direction:column; padding:8px 20px; gap:6px; border-bottom:1px solid var(--owb-border); background:var(--owb-bg); }
-  #search-conversation[hidden] { display:none; }
+  #search-conversation[hidden], #delete-conversation[hidden] { display:none; }
   .cs-controls { display:flex; align-items:center; gap:6px; width:100%; }
   #chat-search .cs-controls input { width:auto; flex:1; min-width:0; color:var(--owb-text); }
   #cs-results { max-height:min(180px, 25vh); width:100%; overflow:auto; }
@@ -2792,6 +2794,22 @@
   .im-sec-h { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; flex-wrap: wrap; }
   .im-sec-h b { font-size: 14px; font-weight: 600; }
   .im-sec-h span { font-size: 12px; color: var(--owb-text-3); }
+  .im-bindings { display: grid; gap: 6px; }
+  .im-binding { border: 1px solid var(--owb-border); border-radius: var(--radius-md); background: var(--owb-card); }
+  .im-binding > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; cursor: pointer; }
+  .im-binding > summary::after { content: ""; flex: none; width: 6px; height: 6px; border: solid var(--owb-text-3); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+  .im-binding[open] > summary::after { transform: rotate(225deg); }
+  .im-binding-name { display: flex; flex: 1; align-items: center; min-width: 0; gap: 8px; }
+  .im-binding-name b { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+  .im-binding-body { padding: 12px; border-top: 1px solid var(--owb-border); }
+  .im-binding-body, .im-binding-add, .im-binding-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .im-binding-add { margin: 8px 0; align-items: flex-end; }
+  .im-binding-body label, .im-binding-add label { flex: 1 1 155px; min-width: 0; font-size: 12px; }
+  .im-binding-body :is(input, select), .im-binding-add :is(input, select) { display: block; width: 100%; min-width: 0; margin-top: 4px; }
+  .im-binding-actions, .im-binding-body [role="status"] { flex-basis: 100%; }
+  .im-binding-body .im-binding-callback { flex-basis: 100%; }
+  .im-binding-callback small { display: block; color: var(--owb-text-3); margin-top: 4px; }
+  .im-binding-qr { width: 176px; height: 176px; padding: 6px; border: 1px solid var(--owb-border); border-radius: var(--radius-md); background: #fff; }
   /* 双栏用多列流而不是 grid：grid 一行两卡等高，收起的短卡旁边会留一大块空白；多列流让短卡自己往上挤 */
   .im-grid { columns: 2; column-gap: 12px; }
   @media (max-width: 860px) { .im-grid { columns: 1; } }
@@ -3280,9 +3298,9 @@
   <div class="side-label">
     <span class="sl-t">任务历史</span>
     <span class="sl-n" id="hist-count"></span>
-    <button class="sl-b" id="hist-find" title="按名字找任务" aria-label="筛选任务历史" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-search"></use></svg></button>
+    <button class="sl-b" id="hist-find" title="搜索任务历史" aria-label="搜索任务历史" aria-controls="hist-q" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-search"></use></svg></button>
   </div>
-  <input id="hist-q" class="hist-q" type="search" placeholder="找任务：标题、说过的话、产出文件名…" hidden aria-label="筛选任务历史">
+  <input id="hist-q" class="hist-q" type="search" placeholder="找任务：标题、说过的话、产出文件名…" hidden aria-label="搜索任务历史">
   <div id="history"></div>
   <div class="user-row" id="user-row" style="display:none">
     <div class="user-menu" id="user-menu"></div>
@@ -3296,7 +3314,7 @@
   <div class="topbar">
     <button id="toggle-side" class="icon-btn" aria-controls="sidebar" aria-expanded="false" title="收起/展开侧栏"><svg class="i" aria-hidden="true"><use href="#i-panel-left"></use></svg></button>
     <div class="title" id="session-title">新任务</div>
-    <div class="right"><button type="button" class="icon-btn" id="open-document" title="打开文件并对话（创建工作副本）" aria-label="打开文件并对话"><svg class="i" aria-hidden="true"><use href="#i-folder-open"></use></svg></button><button type="button" class="icon-btn" id="search-conversation" title="搜索当前对话" aria-label="搜索当前对话" aria-expanded="false" aria-controls="chat-search" hidden><svg class="i" aria-hidden="true"><use href="#i-search"></use></svg></button><div class="inbox-wrap"><button type="button" class="icon-btn" id="inbox-toggle" title="收件箱" aria-label="收件箱" aria-expanded="false" aria-controls="attention-inbox"><svg class="i" aria-hidden="true"><use href="#i-bell"></use></svg><span id="inbox-count" hidden></span></button><div id="attention-inbox" role="region" aria-label="收件箱" hidden></div></div><button id="toggle-files" title="查看这个任务的文件"><svg class="i" aria-hidden="true"><use href="#i-file"></use></svg> <span id="session-file-count">文件</span></button></div>
+    <div class="right"><button type="button" class="icon-btn" id="open-document" title="打开文件并对话（创建工作副本）" aria-label="打开文件并对话"><svg class="i" aria-hidden="true"><use href="#i-folder-open"></use></svg></button><button type="button" class="icon-btn" id="search-conversation" title="搜索当前对话" aria-label="搜索当前对话" aria-expanded="false" aria-controls="chat-search" hidden><svg class="i" aria-hidden="true"><use href="#i-search"></use></svg></button><button type="button" class="icon-btn" id="delete-conversation" title="删除对话" aria-label="删除对话" hidden><svg class="i" aria-hidden="true"><use href="#i-trash-2"></use></svg></button><div class="inbox-wrap"><button type="button" class="icon-btn" id="inbox-toggle" title="收件箱" aria-label="收件箱" aria-expanded="false" aria-controls="attention-inbox"><svg class="i" aria-hidden="true"><use href="#i-bell"></use></svg><span id="inbox-count" hidden></span></button><div id="attention-inbox" role="region" aria-label="收件箱" hidden></div></div><button id="toggle-files" title="查看这个任务的文件"><svg class="i" aria-hidden="true"><use href="#i-file"></use></svg> <span id="session-file-count">文件</span></button></div>
   </div>
   <div id="chat-scroll"><div id="goal-card" style="display:none"></div><div class="chat-col" id="chat-col"></div></div>
   <button id="to-bottom" title="回到最新"><svg class="i" aria-hidden="true"><use href="#i-arrow-down"></use></svg></button>
