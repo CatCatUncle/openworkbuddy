@@ -690,7 +690,7 @@ function partE() {
   ok("回合收尾：面板清单走 scanOutputs、清理卡走 sweepPlanOffThread",
     /await scanOutputs\(getWorkspaceDir\(\)\)/.test(S) && /await sweepPlanOffThread\(getWorkspaceDir\(\)/.test(S));
   ok("回合收尾：await flushSessionSave(sessionId) 紧挨在 done 前面（界面说「完成」时记录已在盘上）",
-    /await flushSessionSave\(sessionId\);\s*send\(\{ type: "done" \}\);/.test(S));
+    /await flushSessionSave\(sessionId\);\s*send\(\{ type: "done"(?:, [^}\n]*)? \}\);/.test(S));
   const filesAt = S.indexOf('app.get("/api/files",');
   const filesRoute = code(S.slice(filesAt, S.indexOf("\napp.", filesAt + 1)));
   ok("/api/files（输入框敲 @ 就拉）也走后台",
