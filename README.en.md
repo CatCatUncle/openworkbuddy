@@ -1,13 +1,14 @@
-<p align="center"><img src="build/icon.png" width="64" alt="OpenWorkBuddy"></p>
-<h1 align="center">OpenWorkBuddy</h1>
-<p align="center"><b>A local-first, source-available AI office workbench that turns your material into files you can open and edit.</b><br>
+<p align="center"><img src="build/icon.png" width="64" alt="FitDock"></p>
+<h1 align="center">FitDock</h1>
+<p align="center">FitDock was formerly <b>OpenWorkBuddy</b>. This is the same project. Existing installers and the <code>openworkbuddy</code> command keep the previous name. FitDock is an independent project and is not affiliated with Tencent WorkBuddy.</p>
+<p align="center"><b>A local-first, self-hosted platform for building AI agents around your business workflows.</b><br>
 For people who prepare reports, decks, spreadsheets and documents, and teams that need self-hosting.<br>
 Choose your model, inspect execution, and review the delivered files.</p>
-<p align="center"><a href="#quick-start"><b>▶ Make a project update deck</b></a> · <a href="https://github.com/CatCatUncle/openworkbuddy/releases/latest">Download</a> · <a href="https://openworkbuddy.work/?utm_source=github&amp;utm_medium=readme&amp;utm_campaign=first_result">Project website</a> · <a href="#docs">Docs</a> · <a href="README.md">中文</a></p>
-<p align="center"><a href="https://github.com/CatCatUncle/openworkbuddy/releases/latest"><img src="https://img.shields.io/github/v/release/CatCatUncle/openworkbuddy?style=flat-square" alt="Published release"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/License-PolyForm%20NC-5b5ff7?style=flat-square" alt="PolyForm Noncommercial license"></a> <a href="https://github.com/CatCatUncle/openworkbuddy/stargazers"><img src="https://img.shields.io/github/stars/CatCatUncle/openworkbuddy?style=flat-square&label=Star&color=5b5ff7" alt="Bookmark the project"></a></p>
+<p align="center"><a href="#quick-start"><b>▶ Make a project update deck</b></a> · <a href="https://github.com/CatCatUncle/FitDock/releases/latest">Download</a> · <a href="https://openworkbuddy.work/?utm_source=github&amp;utm_medium=readme&amp;utm_campaign=first_result">Project website</a> · <a href="#docs">Docs</a> · <a href="README.md">中文</a></p>
+<p align="center"><a href="https://github.com/CatCatUncle/FitDock/releases/latest"><img src="https://img.shields.io/github/v/release/CatCatUncle/FitDock?style=flat-square" alt="Published release"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/License-PolyForm%20NC-5b5ff7?style=flat-square" alt="PolyForm Noncommercial license"></a> <a href="https://github.com/CatCatUncle/FitDock/stargazers"><img src="https://img.shields.io/github/stars/CatCatUncle/FitDock?style=flat-square&label=Star&color=5b5ff7" alt="Bookmark the project"></a></p>
 <p align="center"><a href="https://www.opensourcealternatives.to"><img src="https://www.opensourcealternatives.to/badge-osa.svg" alt="As seen on Open Source Alternatives" width="378" height="28"></a></p>
 <p align="center"><sub>Free for personal non-commercial use, schools and non-profits. Company and personal commercial use require a <a href="COMMERCIAL-LICENSE.md">commercial license</a>. To purchase: <a href="mailto:contact@aijentra.com">contact@aijentra.com</a> · WeChat: <b>agi_smith</b>. Model and media services have their own costs.</sub></p>
-<p align="center"><img src="docs/images/demo.gif" width="720" alt="OpenWorkBuddy workflow: submit a task, inspect execution and open delivered files"><br><sub>Workflow demonstration. Measure first success with the task below.</sub></p>
+<p align="center"><img src="docs/images/demo.gif" width="720" alt="FitDock workflow: submit a task, inspect execution and open delivered files"><br><sub>Workflow demonstration. Measure first success with the task below.</sub></p>
 
 ---
 
@@ -17,7 +18,7 @@ Choose your model, inspect execution, and review the delivered files.</p>
 
 **Prerequisites:** a computer that can run the app and a usable model provider, installed local model, or authenticated local CLI. API use requires your own key. This example uses text and simple shapes; it needs no image/video model, messaging channel, or extra connector. Have PowerPoint, WPS or LibreOffice available to open and check the downloaded deck.
 
-1. **Install and launch.** Choose the macOS / Windows package for your architecture from [Releases](https://github.com/CatCatUncle/openworkbuddy/releases/latest): Windows installer `*-win-setup.exe`, portable `*-win-x64-portable.exe` / `*-win-arm64-portable.exe`, or macOS `.dmg`. On Linux, use source below or [Docker deployment](docs/部署.md).
+1. **Install and launch.** Choose the macOS / Windows package for your architecture from [Releases](https://github.com/CatCatUncle/FitDock/releases/latest): Windows installer `*-win-setup.exe`, portable `*-win-x64-portable.exe` / `*-win-arm64-portable.exe`, or macOS `.dmg`. On Linux, use source below or [Docker deployment](docs/部署.md).
 2. **Connect a model.** Register on first launch. In Settings → Models, enter the provider, exact model ID, API URL and key, then test the connection. An installed local CLI can also be selected under Settings → Agent.
 3. **Copy the task and open the result.** Select Craft mode and paste the task below. Preview or download `project-update.pptx` from the results panel, open it in presentation software and check all four slides. Then ask: “Turn the next-week plan on slide 4 into a two-column table. Keep the other slides unchanged.”
 
@@ -42,8 +43,8 @@ and provide an openable file in the results panel.
 <summary><b>Run from source: Node.js 22+, npm and Git</b></summary>
 
 ```bash
-git clone https://github.com/CatCatUncle/openworkbuddy.git
-cd openworkbuddy
+git clone https://github.com/CatCatUncle/FitDock.git
+cd FitDock
 npm ci
 npm start
 ```
@@ -65,7 +66,7 @@ After the server starts, open <http://localhost:3800> and continue with steps 2�
 
 HTML embedded previews use isolated temporary storage (up to 64 MiB each for `localStorage` and `sessionStorage`, cleared when closed). For a web app that must keep records, choose **Open manually in browser** above the preview. It starts a loopback-only server and opens the current page in your browser, where data survives refreshes under that browser's native storage quota. Keep using the page's own export/backup feature for important data.
 
-Next, try the [core scenarios](#you-say-it-it-hands-you-the-file) or read the [user guide](https://catcatuncle.github.io/openworkbuddy/guides/user.html). Star to bookmark the project; use **Watch → Custom → Releases** for release notifications.
+Next, try the [core scenarios](#you-say-it-it-hands-you-the-file) or read the [user guide](https://openworkbuddy.work/guides/quick-start/). Star to bookmark the project; use **Watch → Custom → Releases** for release notifications.
 
 Adjust font size, theme and density from the profile menu → Appearance.
 
@@ -98,7 +99,7 @@ The current macOS packages use ad-hoc signing and are not Apple-notarized. Use i
 | "Make a 30-second product promo, vertical and horizontal" | a form for length, aspect and sound → voice-over, motion, compositing → `.mp4` |
 
 <p align="center">
- <img src="docs/images/how-it-works.en.svg" width="1190" alt="Ask once; OpenWorkBuddy plans, executes and verifies, and hands back PPTX / DOCX / XLSX / HTML files">
+ <img src="docs/images/how-it-works.en.svg" width="1190" alt="Ask once; FitDock plans, executes and verifies, and hands back PPTX / DOCX / XLSX / HTML files">
 </p>
 
 > [!NOTE]
@@ -145,13 +146,13 @@ Model routing, tool calls, file acceptance, memory, permissions and local traces
 <summary><b>📣 Want to tell someone about it? Copy this</b></summary>
 
 ```text
-OpenWorkBuddy: a source-available AI office workbench that runs on your own machine under PolyForm Noncommercial 1.0.0.
+FitDock: a source-available AI office workbench that runs on your own machine under PolyForm Noncommercial 1.0.0.
 Ask once; it plans, does the work, checks it, and hands you a PPT / Word / Excel / web page you can open, not a chat log.
 · Any model: DeepSeek, Qwen, Kimi, GLM, Ollama, or the Claude Code / Codex already on your machine
 · Your data stays local and it listens on 127.0.0.1 by default; or run it on a server for your team, each person binding their own WeChat or Feishu
 · Adding a capability = dropping in one Markdown file
 Good for: people who live in decks, weekly reports and research docs; teams that want a self-hosted AI assistant; developers who want to see how an agent is built.
-Free for personal non-commercial use: https://github.com/CatCatUncle/openworkbuddy
+Free for personal non-commercial use: https://github.com/CatCatUncle/FitDock
 ```
 
 </details>
@@ -193,7 +194,7 @@ The itinerary in the answer becomes a trip card: switch between days, every stop
 **"Every morning at seven, send me today's weather and what I should watch out for, on Feishu."**
 
 <p align="center">
- <img src="docs/images/case-schedule-feishu.jpg" width="820" alt="A scheduled OpenWorkBuddy task pushing a morning briefing to Feishu: today's weather and UV, tomorrow's rain, plus two things worth doing today">
+ <img src="docs/images/case-schedule-feishu.jpg" width="820" alt="A scheduled FitDock task pushing a morning briefing to Feishu: today's weather and UV, tomorrow's rain, plus two things worth doing today">
 </p>
 
 Scheduled tasks run while the application is running. Automation → Run history shows execution and notification delivery separately. Feishu notifications require bot credentials and an explicit recipient ID in Assistant settings; see [IM and scheduled tasks](docs/IM与定时任务.md).
@@ -209,7 +210,7 @@ Edit character and location descriptions and choose an image model directly on t
 Ark portrait errors stay on the card. Use approved asset IDs for reference generation; video frame uploads preserve original bytes. [Portrait assets and generation modes](docs/无限画布使用.md#火山视频提示输入图片可能包含真人).
 
 <p align="center">
- <img src="docs/images/canvas-start.png" width="960" alt="OpenWorkBuddy canvas example: start an image or video, import assets and open Agent when needed">
+ <img src="docs/images/canvas-start.png" width="960" alt="FitDock canvas example: start an image or video, import assets and open Agent when needed">
 </p>
 
 <details>
@@ -230,7 +231,7 @@ Edit models, references and prompts on cards, compare versions and open Agent wh
 ## Put it on a server for your team: multi-user, self-hosted
 
 ```bash
-git clone https://github.com/CatCatUncle/openworkbuddy.git && cd openworkbuddy
+git clone https://github.com/CatCatUncle/FitDock.git && cd openworkbuddy
 bash deploy.sh --domain buddy.example.com # Docker + automatic HTTPS
 ```
 
@@ -276,7 +277,7 @@ One-shot and pipe mode **never** ask you questions, so scripts and cron don't ha
 ## How it's put together
 
 <p align="center">
- <img src="docs/images/architecture.en.svg" width="1120" alt="OpenWorkBuddy architecture: desktop, CLI and IM clients enter through their hosts into the Agent Runtime, which coordinates models, safety, tools, project context, deliverables and traces">
+ <img src="docs/images/architecture.en.svg" width="1120" alt="FitDock architecture: desktop, CLI and IM clients enter through their hosts into the Agent Runtime, which coordinates models, safety, tools, project context, deliverables and traces">
 </p>
 
 Entry points are `server.js`, `cli.js` and `src/im/`; the Agent is in `src/agent/agent.js`, with tools in `src/agent/tools.js` and `src/tools/`. Sessions, config and usage are stored locally under `data/`; task files go to the project workspace. See [code architecture](docs/代码架构.md) for layers and [implementation details](docs/实现细节.md) for a task walkthrough (both Chinese).
@@ -331,7 +332,7 @@ It runs commands, edits files and goes online, so there are command approvals, f
 
 ## Contributing
 
-- **Something broke? [Open an issue](https://github.com/CatCatUncle/openworkbuddy/issues/new)**, even if it's one line of error text. Scrub your API keys first.
+- **Something broke? [Open an issue](https://github.com/CatCatUncle/FitDock/issues/new)**, even if it's one line of error text. Scrub your API keys first.
 - **10 minutes** — write a skill: one Markdown file at `skills/<name>/skill.md`, live on save. [Template](CONTRIBUTING.md#提交一个技能3-分钟)
 - **One evening** — pick an issue: `npm install && npm start` runs it, `npm test` goes green without any API key
 
@@ -343,13 +344,13 @@ Looking for a **source-available alternative to Claude Cowork, Codex, Doubao or 
 
 | You use / you're looking for | Comparison |
 |---|---|
-| Claude Cowork | [Open-source Claude Cowork alternative — self-hosted, any model](https://catcatuncle.github.io/openworkbuddy/alternatives/claude-cowork/) |
-| Codex | [Codex alternative for office work — and it can drive the Codex CLI](https://catcatuncle.github.io/openworkbuddy/alternatives/codex/) |
-| Doubao | [Doubao office alternative — still runs Doubao models](https://catcatuncle.github.io/openworkbuddy/alternatives/doubao/) |
-| Qwen | [Qwen office alternative — runs Qwen via DashScope or Ollama](https://catcatuncle.github.io/openworkbuddy/alternatives/qwen/) |
-| DeepSeek | [DeepSeek agent harness — paste a key and it works](https://catcatuncle.github.io/openworkbuddy/alternatives/deepseek-agent/) |
+| Claude Cowork | [Open-source Claude Cowork alternative — self-hosted, any model](https://openworkbuddy.work/alternatives/claude-cowork/) |
+| Codex | [Codex alternative for office work — and it can drive the Codex CLI](https://openworkbuddy.work/alternatives/codex/) |
+| Doubao | [Doubao office alternative — still runs Doubao models](https://openworkbuddy.work/alternatives/doubao/) |
+| Qwen | [Qwen office alternative — runs Qwen via DashScope or Ollama](https://openworkbuddy.work/alternatives/qwen/) |
+| DeepSeek | [DeepSeek agent harness — paste a key and it works](https://openworkbuddy.work/alternatives/) |
 
-OpenWorkBuddy is an independent project under PolyForm Noncommercial 1.0.0, not affiliated with any of these companies. Commercial use requires a separate license.
+FitDock is an independent project under PolyForm Noncommercial 1.0.0, not affiliated with any of these companies. Commercial use requires a separate license.
 
 ## Docs
 
@@ -357,7 +358,7 @@ First-success testing, timing definitions and missing metrics → [Adoption and 
 
 Most docs are in Chinese; the code and comments are the source of truth.
 
-Online guides: **[User guide](https://catcatuncle.github.io/openworkbuddy/guides/user.html)** · **[Developer guide](https://catcatuncle.github.io/openworkbuddy/guides/developer.html)** · [Bilingual project website](https://catcatuncle.github.io/openworkbuddy/)
+Online guides: **[User guide](https://openworkbuddy.work/guides/quick-start/)** · **[Developer guide](https://openworkbuddy.work/developers/)** · [Bilingual project website](https://openworkbuddy.work/)
 
 | Doc | What's in it | Doc | What's in it |
 |---|---|---|---|
@@ -373,14 +374,14 @@ Online guides: **[User guide](https://catcatuncle.github.io/openworkbuddy/guides
 
 ## Also by the same author
 
-- **[toolward](https://github.com/CatCatUncle/toolward)** — a static safety check for agent skills and MCP connectors: 37 rules in six families, zero runtime dependencies, Node 20.10+. Run `npm i -g toolward` and OpenWorkBuddy picks it up as a second ruler automatically; skip it and nothing changes. Like this project it is PolyForm Noncommercial.
+- **[toolward](https://github.com/CatCatUncle/toolward)** — a static safety check for agent skills and MCP connectors: 37 rules in six families, zero runtime dependencies, Node 20.10+. Run `npm i -g toolward` and FitDock picks it up as a second ruler automatically; skip it and nothing changes. Like this project it is PolyForm Noncommercial.
 
 ## Commercial license · Enterprise services
 
 > [!IMPORTANT]
 > **Free for personal non-commercial use, schools and non-profits. Company use (even internal only) and personal commercial use require a paid commercial license.**
 > Companies may evaluate it free for up to 30 days, as long as it isn't used in real business yet; long-term use requires a license.
-> **To purchase a commercial license, email [contact@aijentra.com](mailto:contact@aijentra.com) or add WeChat `agi_smith`.** Include your company, use case and expected user count; mention “OpenWorkBuddy commercial license” in your WeChat request. Terms: [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md).
+> **To purchase a commercial license, email [contact@aijentra.com](mailto:contact@aijentra.com) or add WeChat `agi_smith`.** Include your company, use case and expected user count; mention “FitDock commercial license” in your WeChat request. Terms: [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md).
 
 | Your situation | License needed? |
 |---|---|
@@ -408,13 +409,13 @@ The author is a former big-tech Agent engineer who has delivered AI solutions fo
 
 ## License
 
-**Free for personal non-commercial use, schools and non-profits; company use (even internal only) and personal commercial use need a commercial license.** Companies may evaluate free for 30 days. To purchase a commercial license, email **[contact@aijentra.com](mailto:contact@aijentra.com)** or add WeChat **`agi_smith`** (mention “OpenWorkBuddy commercial license”).
+**Free for personal non-commercial use, schools and non-profits; company use (even internal only) and personal commercial use need a commercial license.** Companies may evaluate free for 30 days. To purchase a commercial license, email **[contact@aijentra.com](mailto:contact@aijentra.com)** or add WeChat **`agi_smith`** (mention “FitDock commercial license”).
 
 [PolyForm Noncommercial 1.0.0](LICENSE); terms and what unlicensed commercial use leads to are in [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md). Deploy configs, scripts and skill templates are also MIT ([the list](COMMERCIAL-LICENSE.md#按-mit-授权的部分)); the name and logo aren't licensed.
 
 Anyone who copies or redistributes any part of this software must keep the license terms (or their URL) and every line beginning with `Required Notice:` at the top of [LICENSE](LICENSE).
 
-Official releases are published only at CatCatUncle/openworkbuddy on GitHub and its Releases. Installers from other sources get no updates or support from the author; users' rights are those under the PolyForm Noncommercial License 1.0.0 and any commercial license.
+Official releases are published only at CatCatUncle/FitDock on GitHub and its Releases. Installers from other sources get no updates or support from the author; users' rights are those under the PolyForm Noncommercial License 1.0.0 and any commercial license.
 
 **KylinWork and others built on this project's code without the author's permission and changed its license; the author has demanded they be taken down everywhere.**
 
@@ -422,18 +423,18 @@ Copyright (c) 2026 开发者猫叔 (DeveloperCatUncle)
 
 ## Disclaimer
 
-An independent, source-available project under PolyForm Noncommercial 1.0.0, not affiliated with Tencent or its WorkBuddy product and containing none of its code or assets; IM integrations use public APIs only. Borrowed ideas are credited in [NOTICE.md](NOTICE.md). Concerns → [Issues](https://github.com/CatCatUncle/openworkbuddy/issues).
+An independent, source-available project under PolyForm Noncommercial 1.0.0, not affiliated with Tencent or its WorkBuddy product and containing none of its code or assets; IM integrations use public APIs only. Borrowed ideas are credited in [NOTICE.md](NOTICE.md). Concerns → [Issues](https://github.com/CatCatUncle/FitDock/issues).
 
 ## Support this project
 
 <p align="center">
- <a href="https://github.com/CatCatUncle/openworkbuddy">
+ <a href="https://github.com/CatCatUncle/FitDock">
  <img src="docs/images/star-guide.svg" width="640" alt="That Star button in the top-right corner — press it">
  </a>
 </p>
 
 <p align="center">
- <a href="https://github.com/CatCatUncle/openworkbuddy"><img src="https://img.shields.io/github/stars/CatCatUncle/openworkbuddy?style=for-the-badge&logo=github&label=Star%20this%20repo&color=5b5ff7" alt="Star this repo"></a>
+ <a href="https://github.com/CatCatUncle/FitDock"><img src="https://img.shields.io/github/stars/CatCatUncle/FitDock?style=for-the-badge&logo=github&label=Star%20this%20repo&color=5b5ff7" alt="Star this repo"></a>
 </p>
 
 <p align="center">
@@ -445,18 +446,18 @@ An independent, source-available project under PolyForm Noncommercial 1.0.0, not
 Thanks to everyone who has changed something here. Want to join them: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 <p align="center">
-<a href="https://github.com/CatCatUncle/openworkbuddy/graphs/contributors">
- <img src="https://contrib.rocks/image?repo=CatCatUncle/openworkbuddy" alt="OpenWorkBuddy contributors">
+<a href="https://github.com/CatCatUncle/FitDock/graphs/contributors">
+ <img src="https://contrib.rocks/image?repo=CatCatUncle/FitDock" alt="FitDock contributors">
 </a>
 </p>
 
 ## Star history
 
 <p align="center">
-<a href="https://star-history.com/#CatCatUncle/openworkbuddy&Date">
+<a href="https://star-history.com/#CatCatUncle/FitDock&Date">
  <picture>
- <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=CatCatUncle/openworkbuddy&type=Date&theme=dark">
- <img src="https://api.star-history.com/svg?repos=CatCatUncle/openworkbuddy&type=Date" alt="Star History Chart" width="600">
+ <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=CatCatUncle/FitDock&type=Date&theme=dark">
+ <img src="https://api.star-history.com/svg?repos=CatCatUncle/FitDock&type=Date" alt="Star History Chart" width="600">
  </picture>
 </a>
 </p>

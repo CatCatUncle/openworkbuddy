@@ -49,7 +49,7 @@
     const sourceLabel = source && Object.prototype.hasOwnProperty.call(sourceNames, source)
       ? sourceNames[/** @type {keyof typeof sourceNames} */ (source)] : '';
     const text = [
-      'OpenWorkBuddy 企业评估 / 一次任务试跑',
+      'FitDock 企业评估 / 一次任务试跑',
       '用途：' + purpose,
       '',
       '1. 要跑什么任务：\n' + value('task'),
@@ -62,7 +62,7 @@
     ].join('\n');
     brief.textContent = text;
     copy.textContent = '复制需求到微信';
-    email.href = 'mailto:contact@aijentra.com?subject=' + encodeURIComponent('OpenWorkBuddy 企业评估｜' + purpose) + '&body=' + encodeURIComponent(text);
+    email.href = 'mailto:contact@aijentra.com?subject=' + encodeURIComponent('FitDock 企业评估｜' + purpose) + '&body=' + encodeURIComponent(text);
     result.hidden = false;
     heading.focus();
   });

@@ -1,13 +1,14 @@
-<p align="center"><img src="build/icon.png" width="64" alt="OpenWorkBuddy"></p>
-<h1 align="center">OpenWorkBuddy</h1>
-<p align="center"><b>本机优先、源码可查看的 AI 办公工作台，把你的资料和要求变成可打开、可修改的文件。</b><br>
+<p align="center"><img src="build/icon.png" width="64" alt="FitDock"></p>
+<h1 align="center">FitDock 合业</h1>
+<p align="center">FitDock 原名 <b>OpenWorkBuddy</b>，仍是同一个项目。现有安装包和 <code>openworkbuddy</code> 命令沿用旧名。FitDock 与腾讯 WorkBuddy 无隶属关系。</p>
+<p align="center"><b>本机优先、可私有化部署的企业 AI 搭建平台。把公司的业务流程搭成公司的 AI。</b><br>
 给经常做周报、PPT、表格和文档的人，也给需要自托管的团队。<br>
 使用你选择的模型，查看执行过程，在成果区核对交付文件。</p>
-<p align="center"><a href="#quick-start"><b>▶ 做一份项目汇报 PPT</b></a> · <a href="https://github.com/CatCatUncle/openworkbuddy/releases/latest">下载安装包</a> · <a href="https://openworkbuddy.work/?utm_source=github&amp;utm_medium=readme&amp;utm_campaign=first_result">项目网站</a> · <a href="#文档">文档</a> · <a href="README.en.md">English</a></p>
-<p align="center"><a href="https://github.com/CatCatUncle/openworkbuddy/releases/latest"><img src="https://img.shields.io/github/v/release/CatCatUncle/openworkbuddy?style=flat-square" alt="正式发布版本"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/License-PolyForm%20NC-5b5ff7?style=flat-square" alt="PolyForm Noncommercial 许可证"></a> <a href="https://github.com/CatCatUncle/openworkbuddy/stargazers"><img src="https://img.shields.io/github/stars/CatCatUncle/openworkbuddy?style=flat-square&label=Star&color=5b5ff7" alt="收藏项目"></a></p>
+<p align="center"><a href="#quick-start"><b>▶ 做一份项目汇报 PPT</b></a> · <a href="https://github.com/CatCatUncle/FitDock/releases/latest">下载安装包</a> · <a href="https://openworkbuddy.work/?utm_source=github&amp;utm_medium=readme&amp;utm_campaign=first_result">项目网站</a> · <a href="#文档">文档</a> · <a href="README.en.md">English</a></p>
+<p align="center"><a href="https://github.com/CatCatUncle/FitDock/releases/latest"><img src="https://img.shields.io/github/v/release/CatCatUncle/FitDock?style=flat-square" alt="正式发布版本"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/License-PolyForm%20NC-5b5ff7?style=flat-square" alt="PolyForm Noncommercial 许可证"></a> <a href="https://github.com/CatCatUncle/FitDock/stargazers"><img src="https://img.shields.io/github/stars/CatCatUncle/FitDock?style=flat-square&label=Star&color=5b5ff7" alt="收藏项目"></a></p>
 <p align="center"><a href="https://www.opensourcealternatives.to"><img src="https://www.opensourcealternatives.to/badge-osa.svg" alt="As seen on Open Source Alternatives" width="378" height="28"></a></p>
 <p align="center"><sub>个人非商用、学校和公益机构免费；公司及个人商用须获 <a href="COMMERCIAL-LICENSE.md">商业授权</a>。购买授权：<a href="mailto:contact@aijentra.com">contact@aijentra.com</a> · 微信：<b>agi_smith</b>。模型与媒体服务的费用由所选服务商决定。</sub></p>
-<p align="center"><img src="docs/images/demo.gif" width="720" alt="OpenWorkBuddy 操作演示：输入任务、查看执行过程、打开成果文件"><br><sub>界面流程演示；首次成功耗时按下面的任务实测。</sub></p>
+<p align="center"><img src="docs/images/demo.gif" width="720" alt="FitDock 操作演示：输入任务、查看执行过程、打开成果文件"><br><sub>界面流程演示；首次成功耗时按下面的任务实测。</sub></p>
 
 ---
 
@@ -17,7 +18,7 @@
 
 **前置条件**：一台能运行应用的电脑，以及一个可用的模型服务、已安装的本地模型或已登录的本机 CLI。用 API 时需要自己的 Key。本例用文字和简洁图形生成 PPT，不需要生图、视频、消息渠道或额外连接器；准备 PowerPoint、WPS 或 LibreOffice，方便下载后打开检查。
 
-1. **安装并启动。** macOS / Windows 在 [Releases](https://github.com/CatCatUncle/openworkbuddy/releases/latest) 选择适合芯片的安装包：Windows 安装版 `*-win-setup.exe`，免安装版 `*-win-x64-portable.exe` / `*-win-arm64-portable.exe`；macOS 用 `.dmg`。Linux 用下方源码方式或 [Docker 部署](docs/部署.md)。
+1. **安装并启动。** macOS / Windows 在 [Releases](https://github.com/CatCatUncle/FitDock/releases/latest) 选择适合芯片的安装包：Windows 安装版 `*-win-setup.exe`，免安装版 `*-win-x64-portable.exe` / `*-win-arm64-portable.exe`；macOS 用 `.dmg`。Linux 用下方源码方式或 [Docker 部署](docs/部署.md)。
 2. **连接模型。** 首次启动注册账号；在「设置 → 模型」选择服务商、填写准确型号和 API 地址、添加 Key，再测试连接。已有本机 CLI 的用户也可在「设置 → 智能体」选择它。
 3. **复制任务，打开结果。** 选择 Craft 执行模式，粘贴下面的任务。完成后在「成果文件」预览或下载 `project-update.pptx`，用演示软件打开核对四页内容，再试一句“把第 4 页的下周计划改成两列表格，保留其他页”。
 
@@ -41,8 +42,8 @@
 <summary><b>从源码运行：Node.js 22+、npm 与 Git</b></summary>
 
 ```bash
-git clone https://github.com/CatCatUncle/openworkbuddy.git
-cd openworkbuddy
+git clone https://github.com/CatCatUncle/FitDock.git
+cd FitDock
 npm ci
 npm start
 ```
@@ -62,7 +63,7 @@ npm start
 | 任务在等批准或答复 | 查看输入框上方的审批卡或收件箱，处理后继续 |
 | 回复说完成但找不到文件 | 确认当前项目，在成果区和工作目录核对文件；让助理检查 `project-update.pptx`，不要直接把这次计作成功 |
 
-跑通后再试 [核心场景](#你说一句它交给你)，或阅读 [用户指南](https://catcatuncle.github.io/openworkbuddy/zh/guides/user.html)。觉得有用可以 Star 收藏；要收到新版本通知，设置 **Watch → Custom → Releases**。
+跑通后再试 [核心场景](#你说一句它交给你)，或阅读 [用户指南](https://openworkbuddy.work/guides/quick-start/)。觉得有用可以 Star 收藏；要收到新版本通知，设置 **Watch → Custom → Releases**。
 
 字号、主题和显示密度可在「头像菜单 → 外观」调整。
 
@@ -97,7 +98,7 @@ HTML 内嵌预览使用隔离的临时存储（`localStorage`、`sessionStorage`
 | 做个 30 秒产品宣传片，竖版横版各一份 | 填表挑时长、画幅、声音 → 配音、动效、合成 → `.mp4` |
 
 <p align="center">
- <img src="docs/images/how-it-works.svg" width="1120" alt="一句话进去，OpenWorkBuddy 自己规划、动手、验收，出来的是 PPTX / DOCX / XLSX / HTML 文件">
+ <img src="docs/images/how-it-works.svg" width="1120" alt="一句话进去，FitDock 自己规划、动手、验收，出来的是 PPTX / DOCX / XLSX / HTML 文件">
 </p>
 
 > [!NOTE]
@@ -144,13 +145,13 @@ DeepSeek / 通义 / 智谱 / Kimi / OpenRouter / Ollama 界面点一下就切；
 <summary><b>📣 想推荐给别人？这段直接复制</b></summary>
 
 ```text
-OpenWorkBuddy：源码可查看的 AI 办公工作台，跑在自己的电脑上（PolyForm Noncommercial 1.0.0）。
+FitDock：源码可查看的 AI 办公工作台，跑在自己的电脑上（PolyForm Noncommercial 1.0.0）。
 说一句话，它自己规划、动手、验收，交给你能打开的 PPT / Word / Excel / 网页，不是一段聊天记录。
 · 模型随便换：DeepSeek、通义、Kimi、智谱、Ollama，本机的 Claude Code / Codex 也能直接当发动机
 · 数据全在本机，默认只听 127.0.0.1；也能放服务器给团队用，每个人绑自己的微信、飞书
 · 加个能力 = 丢一个 Markdown 文件
 适合：天天做 PPT、周报、调研报告的人；想私有化部署 AI 助理的团队；想读懂 Agent 怎么搭的开发者。
-个人非商用免费：https://github.com/CatCatUncle/openworkbuddy
+个人非商用免费：https://github.com/CatCatUncle/FitDock
 ```
 
 </details>
@@ -192,7 +193,7 @@ OpenWorkBuddy：源码可查看的 AI 办公工作台，跑在自己的电脑上
 **「每天早上七点，把今天的天气和该注意的事发到我飞书」**
 
 <p align="center">
- <img src="docs/images/case-schedule-feishu.jpg" width="820" alt="OpenWorkBuddy 的定时任务每天早上推到飞书的早报：今天的天气、紫外线、明天的雨，外加两句今天该干什么">
+ <img src="docs/images/case-schedule-feishu.jpg" width="820" alt="FitDock 的定时任务每天早上推到飞书的早报：今天的天气、紫外线、明天的雨，外加两句今天该干什么">
 </p>
 
 应用运行时，定时任务可自动执行；每趟过程和通知送达状态都在「自动化 → 运行记录」。飞书主动通知需在助理设置保存机器人凭证和接收 ID；详见 [IM 与定时任务](docs/IM与定时任务.md)。
@@ -208,7 +209,7 @@ OpenWorkBuddy：源码可查看的 AI 办公工作台，跑在自己的电脑上
 火山视频的人像审核错误会保留在卡片上；支持已审核素材 ID 的参考生成，首尾帧传输保留原图。[人像素材与模式说明](docs/无限画布使用.md#火山视频提示输入图片可能包含真人)。
 
 <p align="center">
- <img src="docs/images/canvas-start.png" width="960" alt="OpenWorkBuddy 创作画布示例：直接创作图片、制作视频或导入素材，Agent 按需展开">
+ <img src="docs/images/canvas-start.png" width="960" alt="FitDock 创作画布示例：直接创作图片、制作视频或导入素材，Agent 按需展开">
 </p>
 
 <details>
@@ -229,7 +230,7 @@ OpenWorkBuddy：源码可查看的 AI 办公工作台，跑在自己的电脑上
 ## 放服务器给团队用：多人、私有化部署
 
 ```bash
-git clone https://github.com/CatCatUncle/openworkbuddy.git && cd openworkbuddy
+git clone https://github.com/CatCatUncle/FitDock.git && cd openworkbuddy
 bash deploy.sh --domain buddy.example.com # Docker + 自动 HTTPS
 ```
 
@@ -277,7 +278,7 @@ openworkbuddy engines use claude-code # 换执行引擎：跑在你已经付过�
 ## 它是怎么搭的
 
 <p align="center">
- <img src="docs/images/architecture.svg" width="1120" alt="OpenWorkBuddy 技术架构：桌面端、CLI 和 IM 通过各自宿主进入 Agent Runtime，由 Runtime 协调模型、安全审批、工具、项目上下文、成果交付与执行追踪">
+ <img src="docs/images/architecture.svg" width="1120" alt="FitDock 技术架构：桌面端、CLI 和 IM 通过各自宿主进入 Agent Runtime，由 Runtime 协调模型、安全审批、工具、项目上下文、成果交付与执行追踪">
 </p>
 
 入口分别在 `server.js`、`cli.js`、`src/im/`；Agent 在 `src/agent/agent.js`，工具在 `src/agent/tools.js` 与 `src/tools/`。会话、配置和用量记在本机 `data/`，任务文件写入项目工作区。代码分层 → [代码架构](docs/代码架构.md)；任务流程 → [实现细节](docs/实现细节.md)
@@ -335,12 +336,12 @@ openworkbuddy engines use claude-code # 换执行引擎：跑在你已经付过�
 用崩了、有想法、想一起改，进飞书群直接说：
 
 <p align="center">
- <img src="docs/images/feishu-group.png" width="360" alt="OpenWorkBuddy 飞书交流群">
+ <img src="docs/images/feishu-group.png" width="360" alt="FitDock 飞书交流群">
 </p>
 
 ## 一起把它做下去
 
-- **用崩了、卡住了，开个 [issue](https://github.com/CatCatUncle/openworkbuddy/issues/new)**，哪怕只贴一句报错——你以为「只有我遇到」的坑，多半所有人都在踩。贴之前扫一眼，别把 API Key 带上。
+- **用崩了、卡住了，开个 [issue](https://github.com/CatCatUncle/FitDock/issues/new)**，哪怕只贴一句报错——你以为「只有我遇到」的坑，多半所有人都在踩。贴之前扫一眼，别把 API Key 带上。
 - **10 分钟** 写个技能：一个 Markdown 存成 `skills/<名字>/skill.md`，存盘即生效，[模板在这](CONTRIBUTING.md#提交一个技能3-分钟)
 - **一晚上** 挑个 issue 改：`npm install && npm start` 就跑起来，`npm test` 不用 API Key 也能全绿
 
@@ -351,7 +352,7 @@ openworkbuddy engines use claude-code # 换执行引擎：跑在你已经付过�
 > [!IMPORTANT]
 > **个人非商用、学校公益免费；公司使用（哪怕只在内部用）和个人商用，必须买商业授权。**
 > 公司可以免费试用 30 天（前提是还没用在实际业务上），长期用必须买。
-> **购买商业授权：发邮件至 [contact@aijentra.com](mailto:contact@aijentra.com)，或添加微信 `agi_smith`。** 请说明公司、使用场景和预计人数，微信备注「OpenWorkBuddy 商业授权」。细则见 [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)。
+> **购买商业授权：发邮件至 [contact@aijentra.com](mailto:contact@aijentra.com)，或添加微信 `agi_smith`。** 请说明公司、使用场景和预计人数，微信备注「FitDock 商业授权」。细则见 [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)。
 
 | 你的情况 | 要不要买授权 |
 |---|---|
@@ -387,15 +388,15 @@ openworkbuddy engines use claude-code # 换执行引擎：跑在你已经付过�
 | Codex | [Codex 办公替代方案：交付的是文件，还能连接 Codex CLI](https://openworkbuddy.work/alternatives/codex/) |
 | 豆包办公 | [豆包办公替代方案：也能用豆包模型](https://openworkbuddy.work/alternatives/doubao/) |
 | 千问办公 | [千问办公替代方案：通义模型照样用](https://openworkbuddy.work/alternatives/qwen/) |
-| DeepSeek | [DeepSeek agent 外壳：填上 Key 就能干活](https://catcatuncle.github.io/openworkbuddy/zh/alternatives/deepseek-agent/) |
+| DeepSeek | [DeepSeek agent 外壳：填上 Key 就能干活](https://openworkbuddy.work/alternatives/) |
 
-OpenWorkBuddy 是独立的源码可查看项目，按 PolyForm Noncommercial 1.0.0 授权，与上面这些公司没有关联。公司实际业务、个人商用和客户交付需购买商业授权。
+FitDock 是独立的源码可查看项目，按 PolyForm Noncommercial 1.0.0 授权，与上面这些公司没有关联。公司实际业务、个人商用和客户交付需购买商业授权。
 
 ## 文档
 
 首次成功的试用流程、计时口径与缺失指标 → [采用与反馈](docs/采用与反馈.md)。
 
-在线文档：**[用户指南](https://catcatuncle.github.io/openworkbuddy/zh/guides/user.html)** · **[开发者指南](https://catcatuncle.github.io/openworkbuddy/zh/guides/developer.html)** · [中英文项目网站](https://catcatuncle.github.io/openworkbuddy/zh/)
+在线文档：**[用户指南](https://openworkbuddy.work/guides/quick-start/)** · **[开发者指南](https://openworkbuddy.work/developers/)** · [中英文项目网站](https://openworkbuddy.work/)
 
 | 文档 | 一句话 | 文档 | 一句话 |
 |---|---|---|---|
@@ -412,17 +413,17 @@ OpenWorkBuddy 是独立的源码可查看项目，按 PolyForm Noncommercial 1.0
 
 ## 同一个作者的其他项目
 
-- **[toolward](https://github.com/CatCatUncle/toolward)** —— 给 agent 用的技能 / MCP 连接器静态安检：37 条规则分六族，零运行时依赖。`npm i -g toolward` 装上，OpenWorkBuddy 自动把它当第二把尺子用，不装也完全不影响。同样是 PolyForm Noncommercial。
+- **[toolward](https://github.com/CatCatUncle/toolward)** —— 给 agent 用的技能 / MCP 连接器静态安检：37 条规则分六族，零运行时依赖。`npm i -g toolward` 装上，FitDock 自动把它当第二把尺子用，不装也完全不影响。同样是 PolyForm Noncommercial。
 
 ## 协议
 
-**个人非商用、学校公益免费；公司使用（哪怕只在内部）和个人商用要买商业授权**，公司可先免费试用 30 天。购买商业授权请发邮件至 **[contact@aijentra.com](mailto:contact@aijentra.com)**，或添加微信 **`agi_smith`**（备注「OpenWorkBuddy 商业授权」）。
+**个人非商用、学校公益免费；公司使用（哪怕只在内部）和个人商用要买商业授权**，公司可先免费试用 30 天。购买商业授权请发邮件至 **[contact@aijentra.com](mailto:contact@aijentra.com)**，或添加微信 **`agi_smith`**（备注「FitDock 商业授权」）。
 
 协议 [PolyForm Noncommercial 1.0.0](LICENSE)，细则和没授权商用的后果见 [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)。部署配置、脚本、技能模板另按 MIT（[清单](COMMERCIAL-LICENSE.md#按-mit-授权的部分)）；名称和图标不在授权范围内。
 
 复制或分发本软件的任何部分，都要带上协议全文（或网址）和 [LICENSE](LICENSE) 开头所有以 `Required Notice:` 开头的行。
 
-官方发布只有 GitHub 上的 CatCatUncle/openworkbuddy 及其 Releases。非官方渠道的安装包不由作者提供更新和支持，使用者的授权以 PolyForm Noncommercial 1.0.0 的条件和商业授权为准。
+官方发布只有 GitHub 上的 CatCatUncle/FitDock 及其 Releases。非官方渠道的安装包不由作者提供更新和支持，使用者的授权以 PolyForm Noncommercial 1.0.0 的条件和商业授权为准。
 
 **KylinWork 等项目未经作者许可拿本项目代码二次开发，还擅自改了开源协议，作者已要求其全网下架。**
 
@@ -430,18 +431,18 @@ Copyright (c) 2026 开发者猫叔 (DeveloperCatUncle)
 
 ## 免责声明
 
-独立的源码可查看项目，按 PolyForm Noncommercial 1.0.0 授权，与腾讯及其 WorkBuddy 产品无任何关联，不含其代码或素材；对接的 IM 均走公开接口。借鉴来源见 [NOTICE.md](NOTICE.md)。有问题请开 [Issue](https://github.com/CatCatUncle/openworkbuddy/issues)。
+独立的源码可查看项目，按 PolyForm Noncommercial 1.0.0 授权，与腾讯及其 WorkBuddy 产品无任何关联，不含其代码或素材；对接的 IM 均走公开接口。借鉴来源见 [NOTICE.md](NOTICE.md)。有问题请开 [Issue](https://github.com/CatCatUncle/FitDock/issues)。
 
 ## 支持这个项目
 
 <p align="center">
- <a href="https://github.com/CatCatUncle/openworkbuddy">
+ <a href="https://github.com/CatCatUncle/FitDock">
  <img src="docs/images/star-guide.svg" width="640" alt="仓库右上角那颗 Star，点一下">
  </a>
 </p>
 
 <p align="center">
- <a href="https://github.com/CatCatUncle/openworkbuddy"><img src="https://img.shields.io/github/stars/CatCatUncle/openworkbuddy?style=for-the-badge&logo=github&label=Star%20this%20repo&color=5b5ff7" alt="Star this repo"></a>
+ <a href="https://github.com/CatCatUncle/FitDock"><img src="https://img.shields.io/github/stars/CatCatUncle/FitDock?style=for-the-badge&logo=github&label=Star%20this%20repo&color=5b5ff7" alt="Star this repo"></a>
 </p>
 
 <p align="center">
@@ -453,18 +454,18 @@ Copyright (c) 2026 开发者猫叔 (DeveloperCatUncle)
 感谢每一个动手改过这个项目的人。想加入他们：[参与贡献](CONTRIBUTING.md)。
 
 <p align="center">
-<a href="https://github.com/CatCatUncle/openworkbuddy/graphs/contributors">
- <img src="https://contrib.rocks/image?repo=CatCatUncle/openworkbuddy" alt="OpenWorkBuddy contributors">
+<a href="https://github.com/CatCatUncle/FitDock/graphs/contributors">
+ <img src="https://contrib.rocks/image?repo=CatCatUncle/FitDock" alt="FitDock contributors">
 </a>
 </p>
 
 ## Star 历史
 
 <p align="center">
-<a href="https://star-history.com/#CatCatUncle/openworkbuddy&Date">
+<a href="https://star-history.com/#CatCatUncle/FitDock&Date">
  <picture>
- <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=CatCatUncle/openworkbuddy&type=Date&theme=dark">
- <img src="https://api.star-history.com/svg?repos=CatCatUncle/openworkbuddy&type=Date" alt="Star History Chart" width="600">
+ <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=CatCatUncle/FitDock&type=Date&theme=dark">
+ <img src="https://api.star-history.com/svg?repos=CatCatUncle/FitDock&type=Date" alt="Star History Chart" width="600">
  </picture>
 </a>
 </p>

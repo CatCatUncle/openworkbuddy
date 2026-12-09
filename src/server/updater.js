@@ -10,7 +10,7 @@
 // 硬做出来只会是一颗永远报「更新失败」的按钮。所以这里做的是：如实告诉你有没有新版、新版在哪、你这种装法怎么升。
 // 哪天真买了证书，把 checkUpdate 换成 electron-updater 即可，接口形状是照着它对齐的。
 
-const REPO = "CatCatUncle/openworkbuddy";
+const REPO = "CatCatUncle/FitDock";
 const RELEASES_API = `https://api.github.com/repos/${REPO}/releases/latest`;
 const RELEASES_PAGE = `https://github.com/${REPO}/releases/latest`;
 const CACHE_MS = 6 * 3600 * 1000; // GitHub 匿名接口每小时 60 次，6 小时一次足够且不会被限流
@@ -59,7 +59,7 @@ function cmpVer(a, b) {
 
 // 升级要照抄的那条命令。单独出来是因为它得当一行等宽字、旁边带一颗「复制」——
 // 混在正文里既换不了行也点不动，用户只能手抄一条 90 字符的 URL。
-const MAC_INSTALL_CMD = "curl -fsSL https://raw.githubusercontent.com/CatCatUncle/openworkbuddy/main/install-mac.sh | bash";
+const MAC_INSTALL_CMD = "curl -fsSL https://raw.githubusercontent.com/CatCatUncle/FitDock/main/install-mac.sh | bash";
 function updateCmd(kind, platform = process.platform) {
   return kind !== "source" && platform === "darwin" ? MAC_INSTALL_CMD : "";
 }

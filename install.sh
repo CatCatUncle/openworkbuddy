@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # OpenWorkBuddy 一键安装（macOS / Linux）
 #
-#   curl -fsSL https://raw.githubusercontent.com/CatCatUncle/openworkbuddy/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/CatCatUncle/FitDock/main/install.sh | bash
 # 或者克隆下来后：
 #   bash install.sh
 #
@@ -10,7 +10,7 @@
 
 set -euo pipefail
 
-REPO_URL="${OPENWORKBUDDY_REPO:-https://github.com/CatCatUncle/openworkbuddy.git}"
+REPO_URL="${OPENWORKBUDDY_REPO:-https://github.com/CatCatUncle/FitDock.git}"
 DIR="${OPENWORKBUDDY_DIR:-$HOME/openworkbuddy}"
 PORT="${PORT:-3800}"
 

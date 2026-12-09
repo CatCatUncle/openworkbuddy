@@ -4,7 +4,7 @@
 def publish_evaluation_pages(write_page, doc):
     body = '''
 <section class="evaluation-hero wrap">
-  <div class="breadcrumb"><a href="/">OpenWorkBuddy</a> / 企业评估</div>
+  <div class="breadcrumb"><a href="/">FitDock</a> / 企业评估</div>
   <div class="kicker">ONE TASK. A REAL TRIAL.</div>
   <h1>拿你的一项任务，<br>一起跑一次。</h1>
   <p class="lead">看过演示，下一步可以换成你的场景。先说清任务、使用对象、规模和时间，再一起确定试跑范围与验收方式。</p>
@@ -54,14 +54,14 @@ def publish_evaluation_pages(write_page, doc):
 '''
     write_page(
         '/enterprise-evaluation/',
-        '申请企业评估｜用你的任务试跑 OpenWorkBuddy',
-        '选择团队内部使用或客户交付与产品集成，只需说明任务、使用对象、人数或客户规模和期望时间，生成可通过邮箱或微信发送的 OpenWorkBuddy 试跑需求。',
+        '申请企业评估｜用你的任务试跑 FitDock',
+        '选择团队内部使用或客户交付与产品集成，只需说明任务、使用对象、人数或客户规模和期望时间，生成可通过邮箱或微信发送的 FitDock 试跑需求。',
         body,
     )
     doc(
         '/guides/project-trial/',
-        '项目试用与验收说明｜OpenWorkBuddy 企业评估',
-        '从一项样例任务开始评估 OpenWorkBuddy，约定输入资料、成果文件、事实核对、可编辑性与修改结果，再决定企业内部使用或客户交付的实施范围。',
+        '项目试用与验收说明｜FitDock 企业评估',
+        '从一项样例任务开始评估 FitDock，约定输入资料、成果文件、事实核对、可编辑性与修改结果，再决定企业内部使用或客户交付的实施范围。',
         '从一项任务开始，<br>用成果决定下一步。',
         '第一次试跑先选一个边界清楚的任务。看完演示后，用你自己的样例资料、目标成果和验收要求验证是否适合。',
         [
