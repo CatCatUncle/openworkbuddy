@@ -1,6 +1,6 @@
-<p align="center"><img src="build/icon.png" width="64" alt="FitDock"></p>
-<h1 align="center">FitDock</h1>
-<p align="center">FitDock was formerly <b>OpenWorkBuddy</b>. This is the same project. Existing installers and the <code>openworkbuddy</code> command keep the previous name. FitDock is an independent project and is not affiliated with Tencent WorkBuddy.</p>
+<p align="center"><img src="build/icon.png" width="64" alt="Aijentra Work"></p>
+<h1 align="center">Aijentra Work</h1>
+<p align="center">Aijentra Work was formerly <b>OpenWorkBuddy</b>. This is the same project. Existing installers and the <code>openworkbuddy</code> command keep the previous name. Aijentra Work is an independent project and is not affiliated with Tencent WorkBuddy.</p>
 <p align="center"><b>A local-first, self-hosted platform for building AI agents around your business workflows.</b><br>
 For people who prepare reports, decks, spreadsheets and documents, and teams that need self-hosting.<br>
 Choose your model, inspect execution, and review the delivered files.</p>
@@ -8,7 +8,7 @@ Choose your model, inspect execution, and review the delivered files.</p>
 <p align="center"><a href="https://github.com/CatCatUncle/FitDock/releases/latest"><img src="https://img.shields.io/github/v/release/CatCatUncle/FitDock?style=flat-square" alt="Published release"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/License-PolyForm%20NC-5b5ff7?style=flat-square" alt="PolyForm Noncommercial license"></a> <a href="https://github.com/CatCatUncle/FitDock/stargazers"><img src="https://img.shields.io/github/stars/CatCatUncle/FitDock?style=flat-square&label=Star&color=5b5ff7" alt="Bookmark the project"></a></p>
 <p align="center"><a href="https://www.opensourcealternatives.to"><img src="https://www.opensourcealternatives.to/badge-osa.svg" alt="As seen on Open Source Alternatives" width="378" height="28"></a></p>
 <p align="center"><sub>Free for personal non-commercial use, schools and non-profits. Company and personal commercial use require a <a href="COMMERCIAL-LICENSE.md">commercial license</a>. To purchase: <a href="mailto:contact@aijentra.com">contact@aijentra.com</a> · WeChat: <b>agi_smith</b>. Model and media services have their own costs.</sub></p>
-<p align="center"><img src="docs/images/demo.gif" width="720" alt="FitDock workflow: submit a task, inspect execution and open delivered files"><br><sub>Workflow demonstration. Measure first success with the task below.</sub></p>
+<p align="center"><img src="docs/images/demo.gif" width="720" alt="Aijentra Work workflow: submit a task, inspect execution and open delivered files"><br><sub>Workflow demonstration. Measure first success with the task below.</sub></p>
 
 ---
 
@@ -44,7 +44,7 @@ and provide an openable file in the results panel.
 
 ```bash
 git clone https://github.com/CatCatUncle/FitDock.git
-cd FitDock
+cd Aijentra Work
 npm ci
 npm start
 ```
@@ -99,7 +99,7 @@ The current macOS packages use ad-hoc signing and are not Apple-notarized. Use i
 | "Make a 30-second product promo, vertical and horizontal" | a form for length, aspect and sound → voice-over, motion, compositing → `.mp4` |
 
 <p align="center">
- <img src="docs/images/how-it-works.en.svg" width="1190" alt="Ask once; FitDock plans, executes and verifies, and hands back PPTX / DOCX / XLSX / HTML files">
+ <img src="docs/images/how-it-works.en.svg" width="1190" alt="Ask once; Aijentra Work plans, executes and verifies, and hands back PPTX / DOCX / XLSX / HTML files">
 </p>
 
 > [!NOTE]
@@ -146,7 +146,7 @@ Model routing, tool calls, file acceptance, memory, permissions and local traces
 <summary><b>📣 Want to tell someone about it? Copy this</b></summary>
 
 ```text
-FitDock: a source-available AI office workbench that runs on your own machine under PolyForm Noncommercial 1.0.0.
+Aijentra Work: a source-available AI office workbench that runs on your own machine under PolyForm Noncommercial 1.0.0.
 Ask once; it plans, does the work, checks it, and hands you a PPT / Word / Excel / web page you can open, not a chat log.
 · Any model: DeepSeek, Qwen, Kimi, GLM, Ollama, or the Claude Code / Codex already on your machine
 · Your data stays local and it listens on 127.0.0.1 by default; or run it on a server for your team, each person binding their own WeChat or Feishu
@@ -194,7 +194,7 @@ The itinerary in the answer becomes a trip card: switch between days, every stop
 **"Every morning at seven, send me today's weather and what I should watch out for, on Feishu."**
 
 <p align="center">
- <img src="docs/images/case-schedule-feishu.jpg" width="820" alt="A scheduled FitDock task pushing a morning briefing to Feishu: today's weather and UV, tomorrow's rain, plus two things worth doing today">
+ <img src="docs/images/case-schedule-feishu.jpg" width="820" alt="A scheduled Aijentra Work task pushing a morning briefing to Feishu: today's weather and UV, tomorrow's rain, plus two things worth doing today">
 </p>
 
 Scheduled tasks run while the application is running. Automation → Run history shows execution and notification delivery separately. Feishu notifications require bot credentials and an explicit recipient ID in Assistant settings; see [IM and scheduled tasks](docs/IM与定时任务.md).
@@ -210,7 +210,7 @@ Edit character and location descriptions and choose an image model directly on t
 Ark portrait errors stay on the card. Use approved asset IDs for reference generation; video frame uploads preserve original bytes. [Portrait assets and generation modes](docs/无限画布使用.md#火山视频提示输入图片可能包含真人).
 
 <p align="center">
- <img src="docs/images/canvas-start.png" width="960" alt="FitDock canvas example: start an image or video, import assets and open Agent when needed">
+ <img src="docs/images/canvas-start.png" width="960" alt="Aijentra Work canvas example: start an image or video, import assets and open Agent when needed">
 </p>
 
 <details>
@@ -277,7 +277,7 @@ One-shot and pipe mode **never** ask you questions, so scripts and cron don't ha
 ## How it's put together
 
 <p align="center">
- <img src="docs/images/architecture.en.svg" width="1120" alt="FitDock architecture: desktop, CLI and IM clients enter through their hosts into the Agent Runtime, which coordinates models, safety, tools, project context, deliverables and traces">
+ <img src="docs/images/architecture.en.svg" width="1120" alt="Aijentra Work architecture: desktop, CLI and IM clients enter through their hosts into the Agent Runtime, which coordinates models, safety, tools, project context, deliverables and traces">
 </p>
 
 Entry points are `server.js`, `cli.js` and `src/im/`; the Agent is in `src/agent/agent.js`, with tools in `src/agent/tools.js` and `src/tools/`. Sessions, config and usage are stored locally under `data/`; task files go to the project workspace. See [code architecture](docs/代码架构.md) for layers and [implementation details](docs/实现细节.md) for a task walkthrough (both Chinese).
@@ -350,7 +350,7 @@ Looking for a **source-available alternative to Claude Cowork, Codex, Doubao or 
 | Qwen | [Qwen office alternative — runs Qwen via DashScope or Ollama](https://openworkbuddy.work/alternatives/qwen/) |
 | DeepSeek | [DeepSeek agent harness — paste a key and it works](https://openworkbuddy.work/alternatives/) |
 
-FitDock is an independent project under PolyForm Noncommercial 1.0.0, not affiliated with any of these companies. Commercial use requires a separate license.
+Aijentra Work is an independent project under PolyForm Noncommercial 1.0.0, not affiliated with any of these companies. Commercial use requires a separate license.
 
 ## Docs
 
@@ -374,14 +374,14 @@ Online guides: **[User guide](https://openworkbuddy.work/guides/quick-start/)** 
 
 ## Also by the same author
 
-- **[toolward](https://github.com/CatCatUncle/toolward)** — a static safety check for agent skills and MCP connectors: 37 rules in six families, zero runtime dependencies, Node 20.10+. Run `npm i -g toolward` and FitDock picks it up as a second ruler automatically; skip it and nothing changes. Like this project it is PolyForm Noncommercial.
+- **[toolward](https://github.com/CatCatUncle/toolward)** — a static safety check for agent skills and MCP connectors: 37 rules in six families, zero runtime dependencies, Node 20.10+. Run `npm i -g toolward` and Aijentra Work picks it up as a second ruler automatically; skip it and nothing changes. Like this project it is PolyForm Noncommercial.
 
 ## Commercial license · Enterprise services
 
 > [!IMPORTANT]
 > **Free for personal non-commercial use, schools and non-profits. Company use (even internal only) and personal commercial use require a paid commercial license.**
 > Companies may evaluate it free for up to 30 days, as long as it isn't used in real business yet; long-term use requires a license.
-> **To purchase a commercial license, email [contact@aijentra.com](mailto:contact@aijentra.com) or add WeChat `agi_smith`.** Include your company, use case and expected user count; mention “FitDock commercial license” in your WeChat request. Terms: [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md).
+> **To purchase a commercial license, email [contact@aijentra.com](mailto:contact@aijentra.com) or add WeChat `agi_smith`.** Include your company, use case and expected user count; mention “Aijentra Work commercial license” in your WeChat request. Terms: [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md).
 
 | Your situation | License needed? |
 |---|---|
@@ -409,7 +409,7 @@ The author is a former big-tech Agent engineer who has delivered AI solutions fo
 
 ## License
 
-**Free for personal non-commercial use, schools and non-profits; company use (even internal only) and personal commercial use need a commercial license.** Companies may evaluate free for 30 days. To purchase a commercial license, email **[contact@aijentra.com](mailto:contact@aijentra.com)** or add WeChat **`agi_smith`** (mention “FitDock commercial license”).
+**Free for personal non-commercial use, schools and non-profits; company use (even internal only) and personal commercial use need a commercial license.** Companies may evaluate free for 30 days. To purchase a commercial license, email **[contact@aijentra.com](mailto:contact@aijentra.com)** or add WeChat **`agi_smith`** (mention “Aijentra Work commercial license”).
 
 [PolyForm Noncommercial 1.0.0](LICENSE); terms and what unlicensed commercial use leads to are in [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md). Deploy configs, scripts and skill templates are also MIT ([the list](COMMERCIAL-LICENSE.md#按-mit-授权的部分)); the name and logo aren't licensed.
 
@@ -447,7 +447,7 @@ Thanks to everyone who has changed something here. Want to join them: [CONTRIBUT
 
 <p align="center">
 <a href="https://github.com/CatCatUncle/FitDock/graphs/contributors">
- <img src="https://contrib.rocks/image?repo=CatCatUncle/FitDock" alt="FitDock contributors">
+ <img src="https://contrib.rocks/image?repo=CatCatUncle/FitDock" alt="Aijentra Work contributors">
 </a>
 </p>
 
