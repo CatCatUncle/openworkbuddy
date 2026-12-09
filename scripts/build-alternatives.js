@@ -20,8 +20,8 @@ const path = require("path");
 
 const ROOT = path.join(__dirname, "..");
 const DOCS = path.join(ROOT, "docs");
-const SITE = "https://catcatuncle.github.io/FitDock/";
-const REPO = "https://github.com/CatCatUncle/FitDock";
+const SITE = "https://catcatuncle.github.io/AijentraWork/";
+const REPO = "https://github.com/CatCatUncle/AijentraWork";
 const stats = JSON.parse(fs.readFileSync(path.join(DOCS, "stats.json"), "utf8"));
 
 // ── 共有的事实（两种语言）─────────────────────────────────────────────

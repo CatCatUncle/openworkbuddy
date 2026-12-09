@@ -212,8 +212,8 @@ jobs:
             - **Windows SmartScreen**：核对来源后选择 **更多信息 → 仍要运行**。组织设备还可能受管理员策略限制。
               After checking the source, use **More info → Run anyway**. Managed devices may have additional restrictions.
 
-            装完后注册账号，在「设置 → 模型」配置可用的模型，再完成 [第一份项目汇报 PPT](https://github.com/CatCatUncle/FitDock#quick-start)。模型服务可能收费；不附带 API Key。
-            After registering, connect a model in Settings → Models and complete the [first project update deck](https://github.com/CatCatUncle/FitDock/blob/main/README.en.md#quick-start). Model providers may charge for usage; no API key is included.
+            装完后注册账号，在「设置 → 模型」配置可用的模型，再完成 [第一份项目汇报 PPT](https://github.com/CatCatUncle/AijentraWork#quick-start)。模型服务可能收费；不附带 API Key。
+            After registering, connect a model in Settings → Models and complete the [first project update deck](https://github.com/CatCatUncle/AijentraWork/blob/main/README.en.md#quick-start). Model providers may charge for usage; no API key is included.
 
             ### 排查与升级 / Troubleshooting and upgrades
 
@@ -223,7 +223,7 @@ jobs:
             - **升级 / Upgrade**：先备份数据目录并关闭应用。安装包用户下载同架构的新包覆盖安装，免安装版换成新文件。源码用户先检查 `git status`；只有工作区干净且分支可快进时，执行 `git pull --ff-only`、`npm ci` 后重启。有本地改动或分叉时保留原目录，按安装指南处理。
               Back up the data directory and close the app. Replace the installed or portable build with the new package for your architecture. Source users: check `git status` first; only run `git pull --ff-only` and `npm ci` in a clean working tree whose branch can fast-forward. Preserve a modified or diverged checkout and follow the installation guide.
 
-            [中文安装与启动](https://github.com/CatCatUncle/FitDock/blob/main/docs/%E5%AE%89%E8%A3%85%E4%B8%8E%E5%90%AF%E5%8A%A8.md) · [English user guide](https://openworkbuddy.work/guides/quick-start/) · [中文用户指南](https://openworkbuddy.work/guides/quick-start/) · [开发者 / Developer guide](https://openworkbuddy.work/developers/)
+            [中文安装与启动](https://github.com/CatCatUncle/AijentraWork/blob/main/docs/%E5%AE%89%E8%A3%85%E4%B8%8E%E5%90%AF%E5%8A%A8.md) · [English user guide](https://openworkbuddy.work/guides/quick-start/) · [中文用户指南](https://openworkbuddy.work/guides/quick-start/) · [开发者 / Developer guide](https://openworkbuddy.work/developers/)
 
-            有用的话欢迎 [Star 收藏](https://github.com/CatCatUncle/FitDock/stargazers)，通过 **Watch → Custom → Releases** 接收新版本通知。
+            有用的话欢迎 [Star 收藏](https://github.com/CatCatUncle/AijentraWork/stargazers)，通过 **Watch → Custom → Releases** 接收新版本通知。
             Star the repository if it helps you, or enable **Watch → Custom → Releases** for release notifications.

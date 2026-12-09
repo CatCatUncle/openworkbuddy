@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # OpenWorkBuddy · macOS 一键装应用（不走浏览器下载，绕开 Gatekeeper 那道墙）
 #
-#   curl -fsSL https://raw.githubusercontent.com/CatCatUncle/FitDock/main/install-mac.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/CatCatUncle/AijentraWork/main/install-mac.sh | bash
 #
 # 为什么要有这个脚本：这个项目没有 Apple 的付费开发者证书（99 美元/年），
 # 包只做了 ad-hoc 签名。浏览器下载的文件会被打上 com.apple.quarantine 标记，
@@ -16,7 +16,7 @@
 
 set -euo pipefail
 
-REPO="${OPENWORKBUDDY_REPO_SLUG:-CatCatUncle/FitDock}"
+REPO="${OPENWORKBUDDY_REPO_SLUG:-CatCatUncle/AijentraWork}"
 WANT="${OPENWORKBUDDY_VERSION:-}"
 
 say()  { printf "\033[1;34m▸\033[0m %s\n" "$*"; }

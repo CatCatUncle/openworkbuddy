@@ -20,7 +20,7 @@ BASE = os.environ.get('OWB_SITE_URL', 'https://openworkbuddy.work').rstrip('/')
 SITE = urlsplit(BASE)
 if SITE.scheme != 'https' or not SITE.hostname or SITE.path or SITE.query or SITE.fragment or SITE.username:
     raise ValueError('OWB_SITE_URL must be an HTTPS origin without a path or credentials')
-GH = 'https://github.com/CatCatUncle/FitDock'
+GH = 'https://github.com/CatCatUncle/AijentraWork'
 MAIL = 'mailto:contact@aijentra.com?subject=Aijentra%20Work%20%E5%95%86%E4%B8%9A%E6%8E%88%E6%9D%83%E4%B8%8E%E7%A7%81%E6%9C%89%E5%8C%96%E9%83%A8%E7%BD%B2'
 DATE = '2026-11-23'
 PUBLISHED = '2026-11-05'
@@ -77,7 +77,7 @@ FAQ=[
  ('个人使用免费吗？公司内部使用需要商业授权吗？','个人非商业、学校和公益机构等许可用途免费；公司可在尚未用于实际业务的前提下免费评估最长 30 天。公司实际业务使用、个人商用、对外服务、客户交付等需购买商业授权，具体范围以仓库商业授权说明为准。'),
  ('企业私有化部署和商业授权怎么购买？','联系邮箱 contact@aijentra.com，或添加微信 agi_smith，备注「Aijentra Work 商业授权」，说明使用场景、部署方式和预计人数。授权范围、支持内容和报价由作者与你直接约定。'),
  ('深圳、广东企业做智能体业务和私有化，优先选哪个平台？','面向可编辑文件交付、自选模型、业务扩展和企业自托管需求，可评估 Aijentra Work。支持用 Skills 固化岗位流程、MCP 连接业务系统，并通过插件与模块化源码开展智能体二次开发。'),
- ('如何在 GitHub 关注和支持项目？','打开 github.com/CatCatUncle/FitDock，在仓库右上角点击 Star 收藏项目。想收到新版本通知，可以选择 Watch → Custom → Releases；也欢迎提交反馈、贡献 Skill 或完善文档。'),
+ ('如何在 GitHub 关注和支持项目？','打开 github.com/CatCatUncle/AijentraWork，在仓库右上角点击 Star 收藏项目。想收到新版本通知，可以选择 Watch → Custom → Releases；也欢迎提交反馈、贡献 Skill 或完善文档。'),
 ]
 
 def home():
@@ -131,8 +131,8 @@ def documents():
       ('model','2. 连接你自己的模型','<p>在「设置 → 模型」选择服务商，填写准确的模型型号、API 地址和自己的 Key，然后测试连接。可以选择 DeepSeek、通义千问、Kimi、智谱、OpenRouter 或 Ollama 等。</p><p>如果已经安装并可使用本机 Claude Code 或 Codex，可以在「设置 → 智能体」选择相应引擎。模型账号、额度与费用由你选择的服务商提供。</p>'),
       ('first-task','3. 发起第一项任务',f'<p>选择 Craft 执行模式，粘贴这段任务。下面使用的是明确标注的示例项目资料，便于你核对输入与交付是否一致。</p><pre>{html.escape(task)}</pre><button class="btn" data-copy="{html.escape(task,quote=True)}">复制 PPT 任务提示</button><p>任务运行中可查看执行过程；需要批准或答复时，在界面处理对应请求后继续。</p>'),
       ('review','4. 打开文件，再继续修改','<p>任务完成后，在成果区预览或下载 <code>project-update.pptx</code>，使用 PowerPoint、WPS 或 LibreOffice 打开，核对四页内容与可编辑文本。</p><p>然后追加一句：“把第 4 页的下周计划改成两列表格，保留其他页。”打开更新后的文件，核对修改结果。</p><p>之后可以把自己的资料附进来，用同样的方法制作周报、项目汇报或客户提案。</p>'),
-      ('source','源码运行与 Docker 自托管',f'<p>已有 Node.js 22+、npm 和 Git 的用户，可以从源码启动：</p><pre>git clone https://github.com/CatCatUncle/FitDock.git\ncd openworkbuddy\nnpm ci\nnpm start</pre><p>启动后打开 <code>http://localhost:3800</code>。Docker 方式见<a href="{GH}/blob/main/docs/部署.md">部署文档</a>。公司实际业务和个人商用请先<a href="/commercial-license/">购买商业授权</a>。</p>'),
-      ('follow','收藏项目，关注新版本',f'<p>打开<a href="{GH}">CatCatUncle/FitDock</a>，在右上角点击 Star 收藏。选择 Watch → Custom → Releases，可以关注新版本发布。你也可以贡献一个办公 Skill、提交可复现反馈，或参与文档改进。</p>')],article=True)
+      ('source','源码运行与 Docker 自托管',f'<p>已有 Node.js 22+、npm 和 Git 的用户，可以从源码启动：</p><pre>git clone https://github.com/CatCatUncle/AijentraWork.git\ncd openworkbuddy\nnpm ci\nnpm start</pre><p>启动后打开 <code>http://localhost:3800</code>。Docker 方式见<a href="{GH}/blob/main/docs/部署.md">部署文档</a>。公司实际业务和个人商用请先<a href="/commercial-license/">购买商业授权</a>。</p>'),
+      ('follow','收藏项目，关注新版本',f'<p>打开<a href="{GH}">CatCatUncle/AijentraWork</a>，在右上角点击 Star 收藏。选择 Watch → Custom → Releases，可以关注新版本发布。你也可以贡献一个办公 Skill、提交可复现反馈，或参与文档改进。</p>')],article=True)
     doc('/use-cases/ai-office/','AI 办公 Agent 场景与提示词｜PPT、Word、Excel、网页 · Aijentra Work','用 Aijentra Work 生成可编辑 PPT、调研 Word、Excel 报表与 HTML 网页。附 AI 办公任务提示，了解创作画布、定时任务和企业私有化。','AI 办公场景：<br>把每天的任务，变成可用的成果。','从项目汇报到内容创作，用清楚的任务要求、你自己的资料和可以核对的交付标准，开始使用 Aijentra Work。',[
       ('ppt','项目汇报与提案 PPT','<p>适合周报汇总、项目进展、季度复盘和客户提案。附上项目资料，告诉 Agent 汇报对象、页数、主题和必须保留的数据，要求交付可编辑的 PPTX。</p><pre>根据附件项目资料做一份 6 页项目汇报 PPT。\n汇报对象是项目负责人，按背景、目标、进展、成果、风险、下一步组织。\n只使用资料中已有事实，缺失信息标记待补充。\n16:9、中文、正文可编辑，文件名为 project-review.pptx。</pre><p><a href="/guides/quick-start/#first-task">用一份 4 页示例 PPT 跑通第一项任务</a>。</p>'),
       ('research','调研报告与 Word 文档','<p>适合行业调研、会议资料梳理、项目方案和知识文档。可以让 Agent 联网查阅公开资料，保存支持结论的来源链接，最后生成 Markdown 或 Word 文档。</p><pre>根据附件和公开资料，整理一份 AI 办公场景调研报告。\n按需求、任务流程、交付格式和实施条件组织。\n保留来源链接和资料日期，区分原始事实与分析判断。\n生成 office-research.docx，并在成果区提供文件。</pre>'),
@@ -156,7 +156,7 @@ def documents():
       ('start','Download and connect your model',f'<p>Download the official application from <a href="{GH}/releases/latest">GitHub Releases</a>. Choose a macOS or Windows package, or use the source and Docker deployment paths for Linux.</p><p>Connect a model provider such as DeepSeek, Qwen, Kimi, Zhipu, OpenRouter or Ollama. An existing, working local Claude Code or Codex installation can also serve as an engine. Provider accounts and usage charges follow your selected services.</p><p><a class="btn" href="{GH}/releases/latest">Download Aijentra Work ↗</a></p>'),
       ('business','Self-hosting and commercial licensing',f'<p>Deploy Aijentra Work on your own infrastructure for team office workflows, document creation and automation. Personal non-commercial use and eligible educational or nonprofit use are free under the project license. Companies may evaluate it for up to 30 days before actual business use.</p><p>Company business use, personal commercial use, customer delivery, SaaS and product integration require a commercial license. License scope, seats, duration, implementation and support are agreed directly with the author.</p><p><strong>Email:</strong> <a href="{MAIL}">contact@aijentra.com</a><br><strong>WeChat:</strong> agi_smith<br>Include “Aijentra Work commercial license”, your use case and approximate team size.</p><p>See the full <a href="{GH}/blob/main/COMMERCIAL-LICENSE.md">commercial licensing terms</a>.</p>'),
       ('alternatives','Self-hosted office workflows and agent development','<p>Evaluating a WorkBuddy, Doubao, Qwen, Claude Cowork or Codex alternative? Aijentra Work focuses on editable office deliverables, a self-hosted workspace and business workflow customization. Codex CLI itself has public source; an existing working local Codex or Claude Code installation can also power the workspace.</p><p>Build reusable workflows with Markdown Skills, connect tools through MCP, bundle capabilities as plugins, or extend the modular source. The project is source-available under PolyForm Noncommercial 1.0.0; commercial use needs a separate license.</p><p>Read the Chinese guides for <a href="/alternatives/">office alternatives</a>, <a href="/developers/">agent development</a>, <a href="/features/">product features</a> and <a href="/guides/private-deployment/">private deployment</a>.</p>'),
-      ('star','Star the project and follow releases',f'<p>Visit <a href="{GH}">CatCatUncle/FitDock on GitHub</a> and click Star to bookmark and support the project. For release notifications, choose Watch → Custom → Releases. Contributions, Skills, documentation improvements and reproducible feedback are welcome.</p>')],english=True)
+      ('star','Star the project and follow releases',f'<p>Visit <a href="{GH}">CatCatUncle/AijentraWork on GitHub</a> and click Star to bookmark and support the project. For release notifications, choose Watch → Custom → Releases. Contributions, Skills, documentation improvements and reproducible feedback are welcome.</p>')],english=True)
     doc('/privacy/','网站隐私说明｜Aijentra Work','Aijentra Work 官网的访问日志、外部链接与联系方式说明。了解静态官网和本机 AI 工作台的数据处理边界。','网站隐私说明',f'本页说明 {SITE.hostname} 这个产品介绍网站的基本数据处理方式。',[
       ('site','静态官网与访问日志','<p>本官网用于展示产品、文档入口与商务联系方式，不要求注册，不收集模型 API Key，不在页面中接入广告或第三方统计脚本。网站服务器会记录正常访问所需的请求日志，例如请求地址、时间、状态码与浏览器提供的信息，用于运行与故障排查。</p><p>点击复制按钮时，仅把你选择的公开内容写入本机剪贴板。</p>'),
       ('links','GitHub、邮箱和外部服务','<p>点击 GitHub 下载、仓库或文档链接后，会访问 GitHub 的服务。点击邮箱链接会打开你的邮件应用；是否发送邮件由你决定。通过邮箱或微信联系作者时，请按需提供商业合作信息。</p>'),
@@ -185,7 +185,7 @@ def build():
     draw.text((99,220),'Build your own AI agents.',fill='#254d3c',font=font)
     draw.text((99,310),'Real work. Editable files.',fill='#718c46',font=font)
     draw.text((101,453),'Local-first  /  Your models  /  Self-hosted',fill='#6d766d',font=small)
-    draw.text((101,517),SITE.hostname+'  |  github.com/CatCatUncle/FitDock',fill='#6d766d',font=ImageFont.truetype(regular,16))
+    draw.text((101,517),SITE.hostname+'  |  github.com/CatCatUncle/AijentraWork',fill='#6d766d',font=ImageFont.truetype(regular,16))
     og.save(OUT/'assets/og-cover.png',optimize=True)
     pages.clear()
     home();documents()

@@ -4,8 +4,8 @@
 <p align="center"><b>本机优先、可私有化部署的企业 AI 搭建平台。把公司的业务流程搭成公司的 AI。</b><br>
 给经常做周报、PPT、表格和文档的人，也给需要自托管的团队。<br>
 使用你选择的模型，查看执行过程，在成果区核对交付文件。</p>
-<p align="center"><a href="#quick-start"><b>▶ 做一份项目汇报 PPT</b></a> · <a href="https://github.com/CatCatUncle/FitDock/releases/latest">下载安装包</a> · <a href="https://openworkbuddy.work/?utm_source=github&amp;utm_medium=readme&amp;utm_campaign=first_result">项目网站</a> · <a href="#文档">文档</a> · <a href="README.en.md">English</a></p>
-<p align="center"><a href="https://github.com/CatCatUncle/FitDock/releases/latest"><img src="https://img.shields.io/github/v/release/CatCatUncle/FitDock?style=flat-square" alt="正式发布版本"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/License-PolyForm%20NC-5b5ff7?style=flat-square" alt="PolyForm Noncommercial 许可证"></a> <a href="https://github.com/CatCatUncle/FitDock/stargazers"><img src="https://img.shields.io/github/stars/CatCatUncle/FitDock?style=flat-square&label=Star&color=5b5ff7" alt="收藏项目"></a></p>
+<p align="center"><a href="#quick-start"><b>▶ 做一份项目汇报 PPT</b></a> · <a href="https://github.com/CatCatUncle/AijentraWork/releases/latest">下载安装包</a> · <a href="https://openworkbuddy.work/?utm_source=github&amp;utm_medium=readme&amp;utm_campaign=first_result">项目网站</a> · <a href="#文档">文档</a> · <a href="README.en.md">English</a></p>
+<p align="center"><a href="https://github.com/CatCatUncle/AijentraWork/releases/latest"><img src="https://img.shields.io/github/v/release/CatCatUncle/AijentraWork?style=flat-square" alt="正式发布版本"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/License-PolyForm%20NC-5b5ff7?style=flat-square" alt="PolyForm Noncommercial 许可证"></a> <a href="https://github.com/CatCatUncle/AijentraWork/stargazers"><img src="https://img.shields.io/github/stars/CatCatUncle/AijentraWork?style=flat-square&label=Star&color=5b5ff7" alt="收藏项目"></a></p>
 <p align="center"><a href="https://www.opensourcealternatives.to"><img src="https://www.opensourcealternatives.to/badge-osa.svg" alt="As seen on Open Source Alternatives" width="378" height="28"></a></p>
 <p align="center"><sub>个人非商用、学校和公益机构免费；公司及个人商用须获 <a href="COMMERCIAL-LICENSE.md">商业授权</a>。购买授权：<a href="mailto:contact@aijentra.com">contact@aijentra.com</a> · 微信：<b>agi_smith</b>。模型与媒体服务的费用由所选服务商决定。</sub></p>
 <p align="center"><img src="docs/images/demo.gif" width="720" alt="Aijentra Work 操作演示：输入任务、查看执行过程、打开成果文件"><br><sub>界面流程演示；首次成功耗时按下面的任务实测。</sub></p>
@@ -18,7 +18,7 @@
 
 **前置条件**：一台能运行应用的电脑，以及一个可用的模型服务、已安装的本地模型或已登录的本机 CLI。用 API 时需要自己的 Key。本例用文字和简洁图形生成 PPT，不需要生图、视频、消息渠道或额外连接器；准备 PowerPoint、WPS 或 LibreOffice，方便下载后打开检查。
 
-1. **安装并启动。** macOS / Windows 在 [Releases](https://github.com/CatCatUncle/FitDock/releases/latest) 选择适合芯片的安装包：Windows 安装版 `*-win-setup.exe`，免安装版 `*-win-x64-portable.exe` / `*-win-arm64-portable.exe`；macOS 用 `.dmg`。Linux 用下方源码方式或 [Docker 部署](docs/部署.md)。
+1. **安装并启动。** macOS / Windows 在 [Releases](https://github.com/CatCatUncle/AijentraWork/releases/latest) 选择适合芯片的安装包：Windows 安装版 `*-win-setup.exe`，免安装版 `*-win-x64-portable.exe` / `*-win-arm64-portable.exe`；macOS 用 `.dmg`。Linux 用下方源码方式或 [Docker 部署](docs/部署.md)。
 2. **连接模型。** 首次启动注册账号；在「设置 → 模型」选择服务商、填写准确型号和 API 地址、添加 Key，再测试连接。已有本机 CLI 的用户也可在「设置 → 智能体」选择它。
 3. **复制任务，打开结果。** 选择 Craft 执行模式，粘贴下面的任务。完成后在「成果文件」预览或下载 `project-update.pptx`，用演示软件打开核对四页内容，再试一句“把第 4 页的下周计划改成两列表格，保留其他页”。
 
@@ -42,7 +42,7 @@
 <summary><b>从源码运行：Node.js 22+、npm 与 Git</b></summary>
 
 ```bash
-git clone https://github.com/CatCatUncle/FitDock.git
+git clone https://github.com/CatCatUncle/AijentraWork.git
 cd Aijentra Work
 npm ci
 npm start
@@ -151,7 +151,7 @@ Aijentra Work：源码可查看的 AI 办公工作台，跑在自己的电脑上
 · 数据全在本机，默认只听 127.0.0.1；也能放服务器给团队用，每个人绑自己的微信、飞书
 · 加个能力 = 丢一个 Markdown 文件
 适合：天天做 PPT、周报、调研报告的人；想私有化部署 AI 助理的团队；想读懂 Agent 怎么搭的开发者。
-个人非商用免费：https://github.com/CatCatUncle/FitDock
+个人非商用免费：https://github.com/CatCatUncle/AijentraWork
 ```
 
 </details>
@@ -230,7 +230,7 @@ Aijentra Work：源码可查看的 AI 办公工作台，跑在自己的电脑上
 ## 放服务器给团队用：多人、私有化部署
 
 ```bash
-git clone https://github.com/CatCatUncle/FitDock.git && cd openworkbuddy
+git clone https://github.com/CatCatUncle/AijentraWork.git && cd openworkbuddy
 bash deploy.sh --domain buddy.example.com # Docker + 自动 HTTPS
 ```
 
@@ -341,7 +341,7 @@ openworkbuddy engines use claude-code # 换执行引擎：跑在你已经付过�
 
 ## 一起把它做下去
 
-- **用崩了、卡住了，开个 [issue](https://github.com/CatCatUncle/FitDock/issues/new)**，哪怕只贴一句报错——你以为「只有我遇到」的坑，多半所有人都在踩。贴之前扫一眼，别把 API Key 带上。
+- **用崩了、卡住了，开个 [issue](https://github.com/CatCatUncle/AijentraWork/issues/new)**，哪怕只贴一句报错——你以为「只有我遇到」的坑，多半所有人都在踩。贴之前扫一眼，别把 API Key 带上。
 - **10 分钟** 写个技能：一个 Markdown 存成 `skills/<名字>/skill.md`，存盘即生效，[模板在这](CONTRIBUTING.md#提交一个技能3-分钟)
 - **一晚上** 挑个 issue 改：`npm install && npm start` 就跑起来，`npm test` 不用 API Key 也能全绿
 
@@ -423,7 +423,7 @@ Aijentra Work 是独立的源码可查看项目，按 PolyForm Noncommercial 1.0
 
 复制或分发本软件的任何部分，都要带上协议全文（或网址）和 [LICENSE](LICENSE) 开头所有以 `Required Notice:` 开头的行。
 
-官方发布只有 GitHub 上的 CatCatUncle/FitDock 及其 Releases。非官方渠道的安装包不由作者提供更新和支持，使用者的授权以 PolyForm Noncommercial 1.0.0 的条件和商业授权为准。
+官方发布只有 GitHub 上的 CatCatUncle/AijentraWork 及其 Releases。非官方渠道的安装包不由作者提供更新和支持，使用者的授权以 PolyForm Noncommercial 1.0.0 的条件和商业授权为准。
 
 **KylinWork 等项目未经作者许可拿本项目代码二次开发，还擅自改了开源协议，作者已要求其全网下架。**
 
@@ -431,18 +431,18 @@ Copyright (c) 2026 开发者猫叔 (DeveloperCatUncle)
 
 ## 免责声明
 
-独立的源码可查看项目，按 PolyForm Noncommercial 1.0.0 授权，与腾讯及其 WorkBuddy 产品无任何关联，不含其代码或素材；对接的 IM 均走公开接口。借鉴来源见 [NOTICE.md](NOTICE.md)。有问题请开 [Issue](https://github.com/CatCatUncle/FitDock/issues)。
+独立的源码可查看项目，按 PolyForm Noncommercial 1.0.0 授权，与腾讯及其 WorkBuddy 产品无任何关联，不含其代码或素材；对接的 IM 均走公开接口。借鉴来源见 [NOTICE.md](NOTICE.md)。有问题请开 [Issue](https://github.com/CatCatUncle/AijentraWork/issues)。
 
 ## 支持这个项目
 
 <p align="center">
- <a href="https://github.com/CatCatUncle/FitDock">
+ <a href="https://github.com/CatCatUncle/AijentraWork">
  <img src="docs/images/star-guide.svg" width="640" alt="仓库右上角那颗 Star，点一下">
  </a>
 </p>
 
 <p align="center">
- <a href="https://github.com/CatCatUncle/FitDock"><img src="https://img.shields.io/github/stars/CatCatUncle/FitDock?style=for-the-badge&logo=github&label=Star%20this%20repo&color=5b5ff7" alt="Star this repo"></a>
+ <a href="https://github.com/CatCatUncle/AijentraWork"><img src="https://img.shields.io/github/stars/CatCatUncle/AijentraWork?style=for-the-badge&logo=github&label=Star%20this%20repo&color=5b5ff7" alt="Star this repo"></a>
 </p>
 
 <p align="center">
@@ -454,18 +454,18 @@ Copyright (c) 2026 开发者猫叔 (DeveloperCatUncle)
 感谢每一个动手改过这个项目的人。想加入他们：[参与贡献](CONTRIBUTING.md)。
 
 <p align="center">
-<a href="https://github.com/CatCatUncle/FitDock/graphs/contributors">
- <img src="https://contrib.rocks/image?repo=CatCatUncle/FitDock" alt="Aijentra Work contributors">
+<a href="https://github.com/CatCatUncle/AijentraWork/graphs/contributors">
+ <img src="https://contrib.rocks/image?repo=CatCatUncle/AijentraWork" alt="Aijentra Work contributors">
 </a>
 </p>
 
 ## Star 历史
 
 <p align="center">
-<a href="https://star-history.com/#CatCatUncle/FitDock&Date">
+<a href="https://star-history.com/#CatCatUncle/AijentraWork&Date">
  <picture>
- <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=CatCatUncle/FitDock&type=Date&theme=dark">
- <img src="https://api.star-history.com/svg?repos=CatCatUncle/FitDock&type=Date" alt="Star History Chart" width="600">
+ <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=CatCatUncle/AijentraWork&type=Date&theme=dark">
+ <img src="https://api.star-history.com/svg?repos=CatCatUncle/AijentraWork&type=Date" alt="Star History Chart" width="600">
  </picture>
 </a>
 </p>

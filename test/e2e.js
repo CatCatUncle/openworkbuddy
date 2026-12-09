@@ -856,7 +856,7 @@ function testSurfaceLayerGate() {
  * 所以这个集合应当保持为空。真要加一条，就在这儿写明为什么非它不可；写不上来，就是该拦住。
  *
  * 现在有一条。为什么是它，三句话：
- *   1. **同一个人的仓库。** CatCatUncle/toolward 和 CatCatUncle/FitDock 一个 owner，
+ *   1. **同一个人的仓库。** CatCatUncle/toolward 和 CatCatUncle/AijentraWork 一个 owner，
  *      不存在「替别人带路」这回事，商标和背书的顾虑一条都不成立。
  *   2. **不是推荐，是接线。** toolward.js 真的会去调它的命令行，技能和连接器装之前多扫一遍。
  *      装它的人需要那个地址才能装；不给链接，README 上那句「装了更安全」就是一句空话。
@@ -1007,8 +1007,8 @@ function testDocLinkGate() {
     if (seg.length >= 3) slugs.add(seg.slice(-2).join("/"));
   }
 
-  slugs.forEach((sl) => assert(sl === "CatCatUncle/FitDock" || REFERENCE_REPOS.has(sl), "README 里出现了未经允许的仓库地址：" + sl));
-  assert(slugs.has("CatCatUncle/FitDock"), "README 里没找到本仓库地址");
+  slugs.forEach((sl) => assert(sl === "CatCatUncle/AijentraWork" || REFERENCE_REPOS.has(sl), "README 里出现了未经允许的仓库地址：" + sl));
+  assert(slugs.has("CatCatUncle/AijentraWork"), "README 里没找到本仓库地址");
   // shields 的 release 徽章在没发过 release 时会渲染成 "no releases or repo not found"。
   // 用本地 git tag 当代理：发布都是从 tag 切的，打了 tag 这条自然放行，不用另外维护标记
   if (/img\.shields\.io\/github\/v\/release/.test(readme)) {
@@ -13116,9 +13116,9 @@ function testReadmeFrontGate() {
   assert(/\(README\.en\.md\)|href="README\.en\.md"/.test(zh) && /\(README\.md[)#]|href="README\.md/.test(en), "中英 README 没有互相链接");
   for (const [name, t] of [["README.md", zh], ["README.en.md", en]]) {
     const slugs = new Set([...t.matchAll(/github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?[/"?)\s]/g)].map((m) => m[1]));
-    const strays = [...slugs].filter((sl) => sl !== "CatCatUncle/FitDock" && !REFERENCE_REPOS.has(sl));
-    assert(slugs.has("CatCatUncle/FitDock") && strays.length === 0, name + " 指向了别的仓库：" + strays.join(","));
-    assert(/img\.shields\.io\/github\/stars\/CatCatUncle\/FitDock/.test(t), name + " 缺 Star 徽章");
+    const strays = [...slugs].filter((sl) => sl !== "CatCatUncle/AijentraWork" && !REFERENCE_REPOS.has(sl));
+    assert(slugs.has("CatCatUncle/AijentraWork") && strays.length === 0, name + " 指向了别的仓库：" + strays.join(","));
+    assert(/img\.shields\.io\/github\/stars\/CatCatUncle\/AijentraWork/.test(t), name + " 缺 Star 徽章");
   }
   // 首屏三句差异
   const why = zh.split(/^## 为什么是它\s*$/m)[1];
@@ -14132,7 +14132,7 @@ function testReleasePipeline() {
     ["免安装版又多产一个合体包", { "electron-builder.config.js": src["electron-builder.config.js"].replace("buildUniversalInstaller: false", "x: 1") }],
     ["Linux 目标配了但流水线不打", { "package.json": src["package.json"].replace('"dist:mac"', '"dist:linux": "x",\n    "dist:mac"') }],
     ["AppImage 配了但上传路径不收它", { "electron-builder.config.js": src["electron-builder.config.js"].replace("portable: {", 'linux: { target: "AppImage" },\n  portable: {') }],
-    ["curl 用法说明退回占位符", { "install.sh": src["install.sh"].replace("CatCatUncle/FitDock/main/install.sh", "<你的仓库>/main/install.sh") }],
+    ["curl 用法说明退回占位符", { "install.sh": src["install.sh"].replace("CatCatUncle/AijentraWork/main/install.sh", "<你的仓库>/main/install.sh") }],
     ["pnpm 分支又吃 frozen-lockfile", { "install.sh": src["install.sh"].replace(" --no-frozen-lockfile", "") }],
     ["curl | bash 装完反而报失败", { "install.sh": src["install.sh"].replace("[ -t 0 ] && ", "") }],
     ["「这一版改了什么」那个脚本没了", { "scripts/release-notes.js": "" }],
